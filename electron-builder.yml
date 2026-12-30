@@ -1,0 +1,30 @@
+appId: com.dbforge.studio
+productName: DBForge Studio
+copyright: Copyright © 2026 DBForge Studio
+directories:
+  output: release
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - package.json
+asarUnpack:
+  - node_modules/better-sqlite3/**/*
+npmRebuild: true
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+  artifactName: "${productName}-${version}-${arch}.${ext}"
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: DBForge Studio
+portable:
+  artifactName: "${productName}-${version}-portable.${ext}"

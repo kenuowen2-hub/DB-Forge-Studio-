@@ -1,0 +1,6 @@
+{
+  "name": "DBForge Studio",
+  "description": "Desktop-style universal database builder, visual ERD schema designer, multi-dialect SQL compiler, diff migration generator, and ORM export IDE.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
