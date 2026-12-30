@@ -16,6 +16,9 @@ import {
   KeyRound,
   X,
   Sparkles,
+  LayoutDashboard,
+  BookOpen,
+  PanelLeftClose,
 } from 'lucide-react';
 import type { CanonicalSchema, WorkspaceTab } from '../types/schema';
 import { searchSchemaObjects } from '../utils/schemaSearch';
@@ -37,6 +40,10 @@ interface LeftSidebarProps {
   onAddEnum: () => void;
   issueCount: number;
   hasDiffChanges: boolean;
+  mobileOpen?: boolean;
+  onCloseMobile?: () => void;
+  desktopOpen?: boolean;
+  onCollapseDesktop?: () => void;
 }
 
 const NAV_ITEMS: {
@@ -45,6 +52,7 @@ const NAV_ITEMS: {
   shortLabel: string;
   icon: React.FC<{ className?: string }>;
 }[] = [
+  { id: 'overview', label: 'Overview', shortLabel: 'Home', icon: LayoutDashboard },
   { id: 'schema', label: 'Schema Designer', shortLabel: 'ERD', icon: Network },
   { id: 'connections', label: 'Connections', shortLabel: 'Links', icon: Plug },
   { id: 'sql', label: 'SQL Editor', shortLabel: 'SQL', icon: TerminalSquare },
@@ -52,6 +60,7 @@ const NAV_ITEMS: {
   { id: 'diff', label: 'Diff & Migrations', shortLabel: 'Diff', icon: GitCompareArrows },
   { id: 'export', label: 'Export Hub', shortLabel: 'Export', icon: PackageOpen },
   { id: 'ai', label: 'AI Architect', shortLabel: 'AI', icon: Sparkles },
+  { id: 'training', label: 'Training Manual', shortLabel: 'Learn', icon: BookOpen },
 ];
 
 function highlightMatch(text: string, query: string): React.ReactNode {
@@ -86,6 +95,10 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   onAddEnum,
   issueCount,
   hasDiffChanges,
+  mobileOpen = false,
+  onCloseMobile,
+  desktopOpen = true,
+  onCollapseDesktop,
 }) => {
   const [explorerOpen, setExplorerOpen] = useState(true);
   const [filterText, setFilterText] = useState('');
@@ -120,23 +133,71 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
     searchResult.enumMatches.length > 0;
 
   return (
-    <aside className="w-[224px] shrink-0 bg-[#11151E] border-r border-[#252C3D] flex flex-col overflow-hidden select-none">
-      {/* Primary 6 workspace tabs */}
-      <nav aria-label="Workspaces" className="p-2 flex flex-col gap-0.5 border-b border-[#252C3D]">
-        {NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const active = activeTab === item.id;
-          return (
+    <>
+      {mobileOpen && (
+        <div
+          aria-hidden="true"
+          onClick={onCloseMobile}
+          className="fixed inset-0 z-40 bg-black/60 lg:hidden"
+        />
+      )}
+      <aside
+        aria-label="Workspace navigation and schema explorer"
+        className={`fixed inset-y-0 left-0 z-50 w-[232px] lg:static lg:z-auto shrink-0 bg-[#11151E] border-r border-[#252C3D] flex flex-col overflow-hidden select-none transition-transform duration-200 lg:transition-[width,opacity,border-color] lg:ease-out ${
+          mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+        } ${
+          desktopOpen
+            ? 'lg:w-[224px] lg:opacity-100'
+            : 'lg:w-0 lg:opacity-0 lg:border-r-0 lg:pointer-events-none lg:invisible'
+        }`}
+      >
+        <div className="w-[232px] lg:w-[224px] flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div className="flex items-center justify-between px-3 py-2 border-b border-[#252C3D] lg:hidden">
+            <span className="text-xs font-semibold text-[#E6EAF2]">Navigation</span>
             <button
-              key={item.id}
               type="button"
-              onClick={() => onTabChange(item.id)}
-              aria-current={active ? 'page' : undefined}
-              className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
-                active
-                  ? 'bg-[#3B82F6]/15 text-[#E6EAF2] border border-[#3B82F6]/30'
-                  : 'text-[#94A0B8] hover:text-[#E6EAF2] hover:bg-[#1D2432] border border-transparent'
-              }`}
+              onClick={onCloseMobile}
+              aria-label="Close navigation menu"
+              className="p-1 text-[#94A0B8] hover:text-[#E6EAF2] cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          {onCollapseDesktop && (
+            <div className="hidden lg:flex items-center justify-between h-8 px-3 border-b border-[#252C3D] shrink-0">
+              <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[#68758E]">
+                Explorer
+              </span>
+              <button
+                type="button"
+                onClick={onCollapseDesktop}
+                aria-label="Collapse left sidebar"
+                title="Collapse Left Sidebar (Ctrl+B)"
+                className="p-1 -mr-1 text-[#94A0B8] hover:text-[#E6EAF2] hover:bg-[#1D2432] rounded transition-colors cursor-pointer"
+              >
+                <PanelLeftClose className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+        {/* Primary workspace tabs */}
+        <nav aria-label="Workspaces" className="p-2 flex flex-col gap-0.5 border-b border-[#252C3D]">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  onTabChange(item.id);
+                  onCloseMobile?.();
+                }}
+                aria-current={active ? 'page' : undefined}
+                className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                  active
+                    ? 'bg-[#3B82F6]/15 text-[#E6EAF2] border border-[#3B82F6]/30'
+                    : 'text-[#94A0B8] hover:text-[#E6EAF2] hover:bg-[#1D2432] border border-transparent'
+                }`}
             >
               <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#60A5FA]' : 'text-[#68758E]'}`} />
               <span className="flex-1 text-left truncate">{item.label}</span>
@@ -406,6 +467,8 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
           </div>
         )}
       </div>
-    </aside>
+        </div>
+      </aside>
+    </>
   );
 };

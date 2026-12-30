@@ -78,3 +78,123 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* App-wide Light Mode overrides (preserves ERD canvas internal theme engine) */
+[data-studio-theme="light"],
+[data-studio-theme="light"] .bg-\[\#0B0E14\],
+[data-studio-theme="light"] .bg-\[\#0D1118\],
+[data-studio-theme="light"] .bg-\[\#0A0F1A\] {
+  background-color: #f4f6fa !important;
+  color: #0f172a !important;
+}
+
+[data-studio-theme="light"] .bg-\[\#11151E\],
+[data-studio-theme="light"] .bg-\[\#11151E\]\/60 {
+  background-color: #ffffff !important;
+}
+
+[data-studio-theme="light"] .bg-\[\#161B26\],
+[data-studio-theme="light"] .bg-\[\#161B26\]\/50,
+[data-studio-theme="light"] .bg-\[\#161B26\]\/60,
+[data-studio-theme="light"] .bg-\[\#161B26\]\/70 {
+  background-color: #f8fafc !important;
+}
+
+[data-studio-theme="light"] .bg-\[\#1D2432\] {
+  background-color: #e2e8f0 !important;
+}
+
+[data-studio-theme="light"] .hover\:bg-\[\#1D2432\]:hover,
+[data-studio-theme="light"] .hover\:bg-\[\#161B26\]:hover,
+[data-studio-theme="light"] .hover\:bg-\[\#161B26\]\/70:hover,
+[data-studio-theme="light"] .hover\:bg-\[\#161B26\]\/60:hover {
+  background-color: #e8eef6 !important;
+}
+
+[data-studio-theme="light"] .border-\[\#252C3D\],
+[data-studio-theme="light"] .border-\[\#252C3D\]\/80,
+[data-studio-theme="light"] .border-\[\#252C3D\]\/70,
+[data-studio-theme="light"] .border-\[\#252C3D\]\/60,
+[data-studio-theme="light"] .border-\[\#252C3D\]\/50,
+[data-studio-theme="light"] .border-\[\#252C3D\]\/40,
+[data-studio-theme="light"] .border-\[\#323B52\] {
+  border-color: #cbd5e1 !important;
+}
+
+[data-studio-theme="light"] .text-\[\#E6EAF2\],
+[data-studio-theme="light"] .text-\[\#D8DEE9\] {
+  color: #0f172a !important;
+}
+
+[data-studio-theme="light"] .text-\[\#C5CEE0\] {
+  color: #1e293b !important;
+}
+
+[data-studio-theme="light"] .text-\[\#94A0B8\] {
+  color: #475569 !important;
+}
+
+[data-studio-theme="light"] .text-\[\#68758E\] {
+  color: #64748b !important;
+}
+
+[data-studio-theme="light"] .bg-\[\#252C3D\] {
+  background-color: #cbd5e1 !important;
+}
+
+[data-studio-theme="light"] select option {
+  background-color: #ffffff;
+  color: #0f172a;
+}
+
+[data-studio-theme="light"] * {
+  scrollbar-color: #cbd5e1 #f1f5f9;
+}
+
+[data-studio-theme="light"] *::-webkit-scrollbar-track {
+  background: #f1f5f9;
+}
+
+[data-studio-theme="light"] *::-webkit-scrollbar-thumb {
+  background-color: #cbd5e1;
+  border-color: #f1f5f9;
+}
+
+[data-studio-theme="light"] .text-\[\#86EFAC\] {
+  color: #15803d !important;
+}
+
+[data-studio-theme="light"] .text-\[\#FCD34D\] {
+  color: #b45309 !important;
+}
+
+[data-studio-theme="light"] .text-\[\#FECACA\],
+[data-studio-theme="light"] .text-\[\#FCA5A5\] {
+  color: #b91c1c !important;
+}
+
+[data-studio-theme="light"] .text-\[\#A7F3D0\] {
+  color: #047857 !important;
+}
+
+[data-studio-theme="light"] .text-\[\#60A5FA\] {
+  color: #1d4ed8 !important;
+}
+
+[data-studio-theme="light"] .text-\[\#C4B5FD\] {
+  color: #6d28d9 !important;
+}
+
+/* Keep dark code blocks legible in light mode */
+[data-studio-theme="light"] .bg-\[\#0D1118\] pre,
+[data-studio-theme="light"] .bg-\[\#0D1118\] code {
+  color: #1e293b;
+}
+
+/* Preserve white text on solid accent buttons */
+[data-studio-theme="light"] .bg-\[\#3B82F6\],
+[data-studio-theme="light"] .bg-\[\#10B981\],
+[data-studio-theme="light"] .bg-\[\#EF4444\] {
+  color: #ffffff !important;
+}
+

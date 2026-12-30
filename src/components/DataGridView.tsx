@@ -11,10 +11,19 @@ import {
   Code2,
   Upload,
   Dices,
+  FileSpreadsheet,
+  FileJson,
+  Printer,
+  Shield,
 } from 'lucide-react';
 import { quoteIdent } from '../compilers/sqlCompiler';
 import type { CanonicalSchema, RowRecord, SqlDialect } from '../types/schema';
-import { downloadTextFile } from '../utils/download';
+import {
+  downloadExcelRows,
+  downloadPrintableTablePdf,
+  downloadTextFile,
+} from '../utils/download';
+import { buildSafeCsv } from '../utils/securityHelpers';
 import { SqlHighlight } from './SqlHighlight';
 import { DataImportModal } from './DataImportModal';
 import { SeedGeneratorModal } from './SeedGeneratorModal';
@@ -27,6 +36,7 @@ interface DataGridViewProps {
   onNotify: (title: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
   onLog: (level: 'info' | 'success' | 'warning' | 'error', message: string) => void;
   seedOpenRequest?: number;
+  canEditRows?: boolean;
 }
 
 interface PendingOp {
@@ -53,6 +63,7 @@ export const DataGridView: React.FC<DataGridViewProps> = ({
   onNotify,
   onLog,
   seedOpenRequest = 0,
+  canEditRows = true,
 }) => {
   const [tableName, setTableName] = useState(schema.tables[0]?.name || '');
   const [search, setSearch] = useState('');
@@ -194,23 +205,45 @@ export const DataGridView: React.FC<DataGridViewProps> = ({
 
   const exportCsv = () => {
     const headers = activeTable.columns.map((c) => c.name);
-    const esc = (v: unknown) => {
-      const s = String(v ?? '');
-      return s.includes(',') || s.includes('"') ? `"${s.replace(/"/g, '""')}"` : s;
-    };
-    const csv = [
-      headers.join(','),
-      ...rows.map((r) => headers.map((h) => esc(r[h])).join(',')),
-    ].join('\n');
+    const csv = buildSafeCsv(headers, rows);
     downloadTextFile(`${activeTable.name}.csv`, csv, 'text/csv;charset=utf-8');
-    onNotify(`Exported ${activeTable.name}.csv`, 'success');
+    onNotify(`Exported safe ${activeTable.name}.csv (${rows.length} rows)`, 'success');
+  };
+
+  const exportExcel = () => {
+    const headers = activeTable.columns.map((c) => c.name);
+    downloadExcelRows(activeTable.name, headers, rows, `${activeTable.name}.xlsx`);
+    onNotify(`Exported ${activeTable.name}.xlsx (${rows.length} rows)`, 'success');
+  };
+
+  const exportJson = () => {
+    downloadTextFile(
+      `${activeTable.name}.json`,
+      JSON.stringify(rows, null, 2),
+      'application/json;charset=utf-8'
+    );
+    onNotify(`Exported ${activeTable.name}.json (${rows.length} rows)`, 'success');
+  };
+
+  const exportPdf = () => {
+    const headers = activeTable.columns.map((c) => c.name);
+    const ok = downloadPrintableTablePdf(
+      `Table: ${activeTable.name}`,
+      `${rows.length} row(s) · Dialect: ${dialect.toUpperCase()} · Exported ${new Date().toLocaleString()}`,
+      headers,
+      displayedRows.map((d) => d.row)
+    );
+    onNotify(
+      ok ? 'Opened print dialog — choose "Save as PDF"' : 'Could not open PDF print frame',
+      ok ? 'info' : 'error'
+    );
   };
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden bg-[#0B0E14]">
+    <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden bg-[#0B0E14]">
       {/* Toolbar */}
-      <div className="h-11 px-3 bg-[#11151E] border-b border-[#252C3D] flex items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-2.5">
+      <div className="min-h-11 px-3 py-1.5 bg-[#11151E] border-b border-[#252C3D] flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2">
           <select
             aria-label="Select table for data grid"
             value={activeTable.name}
@@ -236,46 +269,84 @@ export const DataGridView: React.FC<DataGridViewProps> = ({
               placeholder="Search rows..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-52 bg-[#161B26] border border-[#252C3D] focus:border-[#3B82F6] rounded pl-8 pr-2.5 py-1 text-xs text-[#E6EAF2] placeholder:text-[#68758E] outline-none"
+              className="w-40 sm:w-52 bg-[#161B26] border border-[#252C3D] focus:border-[#3B82F6] rounded pl-8 pr-2.5 py-1 text-xs text-[#E6EAF2] placeholder:text-[#68758E] outline-none"
             />
           </div>
           <span className="text-[11px] font-mono text-[#68758E] tabular-nums hidden md:inline">
             {displayedRows.length} row(s)
           </span>
+          {!canEditRows && (
+            <span className="inline-flex items-center gap-1 text-[10.5px] font-medium text-[#FCD34D]">
+              <Shield className="w-3 h-3" />
+              Read-only
+            </span>
+          )}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
+            disabled={!canEditRows}
             onClick={() => setSeedOpen(true)}
-            className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#E6EAF2] bg-[#161B26] border border-[#252C3D] hover:border-[#10B981] rounded transition-colors whitespace-nowrap"
+            className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#E6EAF2] bg-[#161B26] border border-[#252C3D] hover:border-[#10B981] disabled:opacity-40 rounded transition-colors whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
           >
             <Dices className="w-3.5 h-3.5 text-[#34D399]" />
             Mock Data
           </button>
           <button
             type="button"
+            disabled={!canEditRows}
             onClick={() => setImportOpen(true)}
-            className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#E6EAF2] bg-[#161B26] border border-[#252C3D] hover:border-[#3B82F6] rounded transition-colors whitespace-nowrap"
+            className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#E6EAF2] bg-[#161B26] border border-[#252C3D] hover:border-[#3B82F6] disabled:opacity-40 rounded transition-colors whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
           >
             <Upload className="w-3.5 h-3.5 text-[#60A5FA]" />
             Import
           </button>
           <button
             type="button"
+            disabled={!canEditRows}
             onClick={stageInsert}
-            className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#E6EAF2] bg-[#161B26] border border-[#252C3D] hover:border-[#3B82F6] rounded transition-colors whitespace-nowrap"
+            className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#E6EAF2] bg-[#161B26] border border-[#252C3D] hover:border-[#3B82F6] disabled:opacity-40 rounded transition-colors whitespace-nowrap cursor-pointer disabled:cursor-not-allowed"
           >
             <Plus className="w-3.5 h-3.5 text-[#10B981]" />
             Add Row
           </button>
+          <div className="h-4 w-px bg-[#252C3D] mx-0.5 hidden sm:block" />
           <button
             type="button"
             onClick={exportCsv}
-            className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#C5CEE0] hover:text-[#E6EAF2] bg-[#161B26] border border-[#252C3D] rounded transition-colors whitespace-nowrap"
+            title="Formula-safe CSV export"
+            className="flex items-center gap-1 px-2 py-1 text-xs font-medium text-[#C5CEE0] hover:text-[#E6EAF2] bg-[#161B26] border border-[#252C3D] rounded transition-colors whitespace-nowrap cursor-pointer"
           >
-            <Download className="w-3.5 h-3.5" />
+            <Download className="w-3 h-3" />
             CSV
+          </button>
+          <button
+            type="button"
+            onClick={exportExcel}
+            title="Export to Excel (.xlsx)"
+            className="flex items-center gap-1 px-2 py-1 text-xs font-medium text-[#C5CEE0] hover:text-[#E6EAF2] bg-[#161B26] border border-[#252C3D] rounded transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <FileSpreadsheet className="w-3 h-3 text-[#34D399]" />
+            Excel
+          </button>
+          <button
+            type="button"
+            onClick={exportJson}
+            title="Export to JSON"
+            className="flex items-center gap-1 px-2 py-1 text-xs font-medium text-[#C5CEE0] hover:text-[#E6EAF2] bg-[#161B26] border border-[#252C3D] rounded transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <FileJson className="w-3 h-3 text-[#60A5FA]" />
+            JSON
+          </button>
+          <button
+            type="button"
+            onClick={exportPdf}
+            title="Print or save as PDF"
+            className="flex items-center gap-1 px-2 py-1 text-xs font-medium text-[#C5CEE0] hover:text-[#E6EAF2] bg-[#161B26] border border-[#252C3D] rounded transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <Printer className="w-3 h-3 text-[#F59E0B]" />
+            PDF
           </button>
         </div>
       </div>
@@ -359,6 +430,10 @@ export const DataGridView: React.FC<DataGridViewProps> = ({
                           stagedUpdate ? 'bg-[#F59E0B]/15' : ''
                         }`}
                         onDoubleClick={() => {
+                          if (!canEditRows) {
+                            onNotify('Switch to Admin or Editor role to edit rows', 'warning');
+                            return;
+                          }
                           setEditingCell({ rowIdx: origIdx, col: col.name });
                           setEditDraft(cellVal === null || cellVal === undefined ? '' : String(cellVal));
                         }}
@@ -378,8 +453,8 @@ export const DataGridView: React.FC<DataGridViewProps> = ({
                           />
                         ) : (
                           <div
-                            title="Double-click to edit"
-                            className="px-3 py-1.5 truncate cursor-text tabular-nums"
+                            title={canEditRows ? 'Double-click to edit' : 'Read-only role'}
+                            className={`px-3 py-1.5 truncate tabular-nums ${canEditRows ? 'cursor-text' : 'cursor-default'}`}
                           >
                             {cellVal === null || cellVal === undefined ? (
                               <span className="text-[#68758E] italic">NULL</span>
@@ -400,9 +475,10 @@ export const DataGridView: React.FC<DataGridViewProps> = ({
                   <td className="px-2 py-1.5 border-l border-[#252C3D]/40 text-center">
                     <button
                       type="button"
+                      disabled={!canEditRows}
                       onClick={() => stageDelete(origIdx)}
                       aria-label={`Delete row ${displayIdx + 1}`}
-                      className="p-1 text-[#68758E] hover:text-[#EF4444] rounded"
+                      className="p-1 text-[#68758E] hover:text-[#EF4444] disabled:opacity-30 rounded cursor-pointer disabled:cursor-not-allowed"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>

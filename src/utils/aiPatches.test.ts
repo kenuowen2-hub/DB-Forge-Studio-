@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createSampleProject } from '../data/sampleProject';
+import { PATCH_OP_KINDS } from '../types/ai';
+import { PATCH_OP_SCHEMA } from '../../server/aiSchemas';
 import {
   applyAiPatches,
+  deepClone,
   isDestructivePatch,
   mergeGeneratedSchema,
   normalizeAbstractType,
+  normalizeRowsJson,
 } from './aiPatches';
 
 test('normalizeAbstractType maps dialect types safely to canonical AbstractDataType', () => {
@@ -15,6 +19,32 @@ test('normalizeAbstractType maps dialect types safely to canonical AbstractDataT
   assert.equal(normalizeAbstractType('JSONB'), 'JSON');
   assert.equal(normalizeAbstractType('TIMESTAMPTZ'), 'TIMESTAMP');
   assert.equal(normalizeAbstractType('NVARCHAR2'), 'VARCHAR');
+});
+
+test('PATCH_OP_KINDS stays synchronized with server PATCH_OP_SCHEMA enum', () => {
+  assert.deepEqual([...PATCH_OP_SCHEMA.properties.op.enum], [...PATCH_OP_KINDS]);
+});
+
+test('deepClone isolates nested structures from mutation', () => {
+  const original = { nested: { list: [1, 2, 3], flag: true } };
+  const cloned = deepClone(original);
+  cloned.nested.list.push(4);
+  assert.deepEqual(original.nested.list, [1, 2, 3]);
+  assert.deepEqual(cloned.nested.list, [1, 2, 3, 4]);
+});
+
+test('normalizeRowsJson parses valid row arrays and safely discards corrupt inputs', () => {
+  assert.deepEqual(normalizeRowsJson('{invalid'), []);
+  assert.deepEqual(normalizeRowsJson('{"not":"an array"}'), []);
+  assert.deepEqual(normalizeRowsJson(null), []);
+  assert.deepEqual(
+    normalizeRowsJson('[null, 42, "bad", [1], {"id": 1, "name": "Ada"}]'),
+    [{ id: 1, name: 'Ada' }]
+  );
+  assert.deepEqual(
+    normalizeRowsJson([null, { id: 2, active: true }, 'skip']),
+    [{ id: 2, active: true }]
+  );
 });
 
 test('mergeGeneratedSchema merges new tables, FKs, views, and sample rows without dropping existing tables', () => {
@@ -131,4 +161,39 @@ test('applyAiPatches applies safe patches deterministically and blocks destructi
     confirmed.nextSchema.tables.some((t) => t.name === 'audit_logs'),
     false
   );
+});
+
+test('dropTable emits warnings for referencing views and SQL tabs and matches identifiers case-insensitively', () => {
+  const proj = createSampleProject();
+  const customTabs = [{ id: 't1', title: 'Accounts Report', sql: 'SELECT * FROM ACCOUNTS;' }];
+  const withView = {
+    ...proj.schema,
+    views: [
+      ...proj.schema.views,
+      { id: 'v_acc', name: 'v_accounts_summary', query: 'SELECT id FROM accounts' },
+    ],
+  };
+
+  const dropped = applyAiPatches(
+    withView,
+    { Accounts: [{ id: 1, name: 'Main' }] },
+    customTabs,
+    [{ op: 'dropTable', description: 'Drop accounts', tableName: 'ACCOUNTS' }],
+    { allowDestructive: true }
+  );
+
+  assert.equal(dropped.applied.length, 1);
+  assert.equal('Accounts' in dropped.nextSampleRows, false);
+  assert.ok(dropped.warnings.some((w) => w.includes('v_accounts_summary')));
+  assert.ok(dropped.warnings.some((w) => w.includes('Accounts Report')));
+
+  const delRes = applyAiPatches(
+    proj.schema,
+    { Customers: [{ id: 1 }, { id: 2 }] },
+    [],
+    [{ op: 'deleteRows', description: 'Delete first row', tableName: 'CUSTOMERS', rowIndicesToDelete: [0, 99] }],
+    { allowDestructive: true }
+  );
+  assert.equal(delRes.applied.length, 1);
+  assert.equal(delRes.nextSampleRows.Customers.length, 1);
 });

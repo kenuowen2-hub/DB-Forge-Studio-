@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Trash2,
   GitCompareArrows,
+  RotateCcw,
 } from 'lucide-react';
 import type { CanonicalSchema, SchemaSnapshot, SqlDialect } from '../types/schema';
 import { computeSchemaDiff } from '../utils/schemaDiff';
@@ -19,6 +20,8 @@ interface DiffMigrationsViewProps {
   snapshots: SchemaSnapshot[];
   onSaveSnapshot: (label: string) => void;
   onDeleteSnapshot: (id: string) => void;
+  onRestoreSnapshot?: (snapshot: SchemaSnapshot) => void;
+  canEditSchema?: boolean;
   onNotify: (title: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
 }
 
@@ -28,6 +31,8 @@ export const DiffMigrationsView: React.FC<DiffMigrationsViewProps> = ({
   snapshots,
   onSaveSnapshot,
   onDeleteSnapshot,
+  onRestoreSnapshot,
+  canEditSchema = true,
   onNotify,
 }) => {
   const [selectedSnapshotId, setSelectedSnapshotId] = useState<string>(
@@ -36,6 +41,7 @@ export const DiffMigrationsView: React.FC<DiffMigrationsViewProps> = ({
   const [label, setLabel] = useState(`v${snapshots.length + 1}.0 baseline`);
   const [scriptTab, setScriptTab] = useState<'up' | 'down'>('up');
   const [destructiveAck, setDestructiveAck] = useState(false);
+  const [confirmRestoreId, setConfirmRestoreId] = useState<string | null>(null);
 
   const baseline =
     snapshots.find((s) => s.id === selectedSnapshotId) || snapshots[0] || null;
@@ -53,7 +59,7 @@ export const DiffMigrationsView: React.FC<DiffMigrationsViewProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden bg-[#0B0E14]">
+    <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden bg-[#0B0E14]">
       {/* Header */}
       <div className="px-5 py-3 bg-[#11151E] border-b border-[#252C3D] flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div>
@@ -87,9 +93,9 @@ export const DiffMigrationsView: React.FC<DiffMigrationsViewProps> = ({
       </div>
 
       {/* Body */}
-      <div className="flex-1 flex min-h-0 overflow-hidden">
+      <div className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
         {/* Left snapshot list */}
-        <aside className="w-[240px] shrink-0 border-r border-[#252C3D] bg-[#11151E]/60 p-3 overflow-y-auto flex flex-col gap-2">
+        <aside className="w-full md:w-[240px] max-h-48 md:max-h-none shrink-0 border-b md:border-b-0 md:border-r border-[#252C3D] bg-[#11151E]/60 p-3 overflow-y-auto flex flex-col gap-2">
           <div className="text-[11px] font-semibold text-[#94A0B8]">
             Baselines ({snapshots.length})
           </div>
@@ -159,19 +165,55 @@ export const DiffMigrationsView: React.FC<DiffMigrationsViewProps> = ({
           ) : (
             <div className="flex-1 flex flex-col min-h-0 overflow-y-auto p-5 gap-4">
               {/* Summary strip */}
-              <div className="flex flex-wrap items-center gap-4 text-xs font-mono text-[#94A0B8] pb-3 border-b border-[#252C3D]">
-                <span>
-                  Comparing <strong className="text-[#E6EAF2]">{baseline.label}</strong> → Current ({dialect})
-                </span>
-                <span className="text-[#10B981] tabular-nums">
-                  +{diff.summary.tablesAdded} tables, +{diff.summary.columnsAdded} cols
-                </span>
-                <span className="text-[#F59E0B] tabular-nums">
-                  ~{diff.summary.columnsModified} modified
-                </span>
-                <span className="text-[#EF4444] tabular-nums">
-                  -{diff.summary.tablesRemoved} tables, -{diff.summary.columnsRemoved} cols
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-3 text-xs font-mono text-[#94A0B8] pb-3 border-b border-[#252C3D]">
+                <div className="flex flex-wrap items-center gap-4">
+                  <span>
+                    Comparing <strong className="text-[#E6EAF2]">{baseline.label}</strong> → Current ({dialect})
+                  </span>
+                  <span className="text-[#10B981] tabular-nums">
+                    +{diff.summary.tablesAdded} tables, +{diff.summary.columnsAdded} cols
+                  </span>
+                  <span className="text-[#F59E0B] tabular-nums">
+                    ~{diff.summary.columnsModified} modified
+                  </span>
+                  <span className="text-[#EF4444] tabular-nums">
+                    -{diff.summary.tablesRemoved} tables, -{diff.summary.columnsRemoved} cols
+                  </span>
+                </div>
+                {onRestoreSnapshot && (
+                  confirmRestoreId === baseline.id ? (
+                    <div className="flex items-center gap-2 px-2.5 py-1 rounded bg-[#F59E0B]/15 border border-[#F59E0B]/40 text-[11px] font-sans">
+                      <span className="text-[#FDE68A]">Restore &ldquo;{baseline.label}&rdquo;? (Saves backup first)</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onRestoreSnapshot(baseline);
+                          setConfirmRestoreId(null);
+                        }}
+                        className="font-semibold text-[#F59E0B] hover:underline cursor-pointer"
+                      >
+                        Confirm Restore
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmRestoreId(null)}
+                        className="text-[#94A0B8] hover:text-[#E6EAF2] cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={!canEditSchema}
+                      onClick={() => setConfirmRestoreId(baseline.id)}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#161B26] border border-[#252C3D] hover:border-[#F59E0B] text-[11px] font-sans font-medium text-[#E6EAF2] disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      <RotateCcw className="w-3 h-3 text-[#F59E0B]" />
+                      Restore Baseline
+                    </button>
+                  )
+                )}
               </div>
 
               {/* Destructive warning */}

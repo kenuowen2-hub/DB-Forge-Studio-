@@ -13,6 +13,7 @@ import {
   Play,
   ShieldCheck,
   Layers,
+  PanelRightClose,
 } from 'lucide-react';
 import {
   ABSTRACT_DATA_TYPES,
@@ -56,6 +57,7 @@ interface RightInspectorProps {
   onDeleteEnum: (enumId: string) => void;
   onAddTable: () => void;
   onOpenIndexWizard?: (tableId: string) => void;
+  onClose?: () => void;
 }
 
 export const RightInspector: React.FC<RightInspectorProps> = ({
@@ -79,6 +81,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
   onDeleteEnum,
   onAddTable,
   onOpenIndexWizard,
+  onClose,
 }) => {
   const [tableSubTab, setTableSubTab] = useState<'columns' | 'indexes' | 'relations' | 'checks'>('columns');
   const [newIdxCols, setNewIdxCols] = useState<string[]>([]);
@@ -102,15 +105,28 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
             <Eye className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
             <span className="truncate">SQL View</span>
           </div>
-          <button
-            type="button"
-            onClick={() => onDeleteView(selectedView.id)}
-            aria-label="Delete view"
-            title="Delete view"
-            className="p-1 text-[#94A0B8] hover:text-[#EF4444] rounded hover:bg-[#1D2432]"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
+          <div className="flex items-center gap-0.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => onDeleteView(selectedView.id)}
+              aria-label="Delete view"
+              title="Delete view"
+              className="p-1 text-[#94A0B8] hover:text-[#EF4444] rounded hover:bg-[#1D2432] cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Collapse right inspector"
+                title="Hide Right Inspector (Ctrl+Alt+B)"
+                className="p-1 text-[#94A0B8] hover:text-[#E6EAF2] rounded hover:bg-[#1D2432] cursor-pointer"
+              >
+                <PanelRightClose className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="p-3 overflow-y-auto flex-1 flex flex-col gap-3 text-xs">
@@ -198,15 +214,28 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
             <ListFilter className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
             <span className="truncate">Enum Type</span>
           </div>
-          <button
-            type="button"
-            onClick={() => onDeleteEnum(selectedEnum.id)}
-            aria-label="Delete enum"
-            title="Delete enum"
-            className="p-1 text-[#94A0B8] hover:text-[#EF4444] rounded hover:bg-[#1D2432]"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
+          <div className="flex items-center gap-0.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => onDeleteEnum(selectedEnum.id)}
+              aria-label="Delete enum"
+              title="Delete enum"
+              className="p-1 text-[#94A0B8] hover:text-[#EF4444] rounded hover:bg-[#1D2432] cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Collapse right inspector"
+                title="Hide Right Inspector (Ctrl+Alt+B)"
+                className="p-1 text-[#94A0B8] hover:text-[#E6EAF2] rounded hover:bg-[#1D2432] cursor-pointer"
+              >
+                <PanelRightClose className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="p-3 overflow-y-auto flex-1 flex flex-col gap-3 text-xs">
@@ -332,14 +361,27 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
             <Link2 className="w-3.5 h-3.5 text-[#F59E0B]" />
             <span>Relationship</span>
           </div>
-          <button
-            type="button"
-            onClick={() => onDeleteFk(selectedFk.id)}
-            aria-label="Delete relationship"
-            className="p-1 text-[#94A0B8] hover:text-[#EF4444] rounded hover:bg-[#1D2432]"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
+          <div className="flex items-center gap-0.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => onDeleteFk(selectedFk.id)}
+              aria-label="Delete relationship"
+              className="p-1 text-[#94A0B8] hover:text-[#EF4444] rounded hover:bg-[#1D2432] cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Collapse right inspector"
+                title="Hide Right Inspector (Ctrl+Alt+B)"
+                className="p-1 text-[#94A0B8] hover:text-[#E6EAF2] rounded hover:bg-[#1D2432] cursor-pointer"
+              >
+                <PanelRightClose className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="p-3 overflow-y-auto flex flex-col gap-3 text-xs">
@@ -431,20 +473,36 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
   // Empty Inspector
   if (!selectedTable) {
     return (
-      <aside className="w-[300px] shrink-0 bg-[#11151E] border-l border-[#252C3D] flex flex-col items-center justify-center p-6 text-center">
-        <Table className="w-7 h-7 text-[#475569] mb-3" />
-        <p className="text-xs font-semibold text-[#C5CEE0]">Inspector</p>
-        <p className="text-[11px] text-[#68758E] mt-1 leading-relaxed">
-          Select a table, column, or relationship connector on the canvas to edit its properties.
-        </p>
-        <button
-          type="button"
-          onClick={onAddTable}
-          className="mt-4 flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#E6EAF2] bg-[#161B26] border border-[#252C3D] hover:border-[#3B82F6] rounded transition-colors"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          New Table
-        </button>
+      <aside className="w-[300px] shrink-0 bg-[#11151E] border-l border-[#252C3D] flex flex-col overflow-hidden h-full">
+        {onClose && (
+          <div className="h-10 px-3 border-b border-[#252C3D] flex items-center justify-between shrink-0">
+            <span className="text-xs font-semibold text-[#C5CEE0]">Inspector</span>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Collapse right inspector"
+              title="Hide Right Inspector (Ctrl+Alt+B)"
+              className="p-1 text-[#94A0B8] hover:text-[#E6EAF2] rounded hover:bg-[#1D2432] cursor-pointer"
+            >
+              <PanelRightClose className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+        <div className="flex-1 flex flex-col items-center justify-center p-6 text-center">
+          <Table className="w-7 h-7 text-[#475569] mb-3" />
+          <p className="text-xs font-semibold text-[#C5CEE0]">Inspector</p>
+          <p className="text-[11px] text-[#68758E] mt-1 leading-relaxed">
+            Select a table, column, or relationship connector on the canvas to edit its properties.
+          </p>
+          <button
+            type="button"
+            onClick={onAddTable}
+            className="mt-4 flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#E6EAF2] bg-[#161B26] border border-[#252C3D] hover:border-[#3B82F6] rounded transition-colors cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            New Table
+          </button>
+        </div>
       </aside>
     );
   }
@@ -520,10 +578,21 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
             onClick={() => onDeleteTable(selectedTable.id)}
             aria-label="Delete selected table"
             title="Delete table"
-            className="p-1 text-[#94A0B8] hover:text-[#EF4444] hover:bg-[#1D2432] rounded"
+            className="p-1 text-[#94A0B8] hover:text-[#EF4444] hover:bg-[#1D2432] rounded cursor-pointer"
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Collapse right inspector"
+              title="Hide Right Inspector (Ctrl+Alt+B)"
+              className="p-1 text-[#94A0B8] hover:text-[#E6EAF2] hover:bg-[#1D2432] rounded cursor-pointer"
+            >
+              <PanelRightClose className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
       </div>
 

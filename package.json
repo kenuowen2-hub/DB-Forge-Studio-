@@ -10,6 +10,9 @@
     "build": "vite build",
     "build:electron": "tsc -p tsconfig.electron.json && node -e \"require('fs').writeFileSync('dist-electron/package.json', JSON.stringify({type:'commonjs'},null,2))\"",
     "desktop:build:win": "npm run build && npm run build:electron && electron-builder --win",
+    "electron:dev": "ELECTRON_DEV_URL=http://localhost:3000 npm run build:electron && npx electron .",
+    "electron:build": "npm run build && npm run build:electron",
+    "dist:win": "npm run electron:build && electron-builder --win",
     "preview": "vite preview",
     "clean": "rm -rf dist dist-electron release server.js",
     "lint": "tsc --noEmit"

@@ -46,9 +46,15 @@ export function buildCommandItems(params: {
     { id: 'act:crash-test', category: 'Action', title: 'Run Database Crash Test', subtitle: 'Stress-test DDL, tables, FKs, views, and queries', keywords: 'crash test stress audit validate views queries' },
     { id: 'act:perf-audit', category: 'Action', title: 'Run Performance Audit', subtitle: 'Scan for missing PKs, unindexed FKs, and missing indexes', keywords: 'performance audit index foreign key primary key slow query optimize' },
     { id: 'act:copilot', category: 'Action', title: 'Toggle AI Copilot Drawer', subtitle: 'Open or close persistent chat assistant', shortcut: 'Ctrl+Shift+A', keywords: 'ai assistant chat' },
+    { id: 'act:toggle-left', category: 'Action', title: 'Toggle Left Sidebar', subtitle: 'Show or hide Navigation & Schema Explorer panel', shortcut: 'Ctrl+B', keywords: 'panel collapse hide sidebar explorer navigation' },
+    { id: 'act:toggle-bottom', category: 'Action', title: 'Toggle Bottom Drawer', subtitle: 'Show or hide Live SQL DDL, Console & Validation panel', shortcut: 'Ctrl+J', keywords: 'panel collapse hide bottom drawer ddl console logs' },
+    { id: 'act:toggle-right', category: 'Action', title: 'Toggle Right Inspector', subtitle: 'Show or hide Table/Column/FK Properties panel', shortcut: 'Ctrl+Alt+B', keywords: 'panel collapse hide right inspector properties' },
+    { id: 'act:toggle-zen', category: 'Action', title: 'Toggle Focus / Zen Mode', subtitle: 'Hide or restore all surrounding panels to maximize canvas', shortcut: 'Ctrl+Shift+Z', keywords: 'zen focus maximize fullscreen hide all panels' },
     { id: 'act:import-sql', category: 'Action', title: 'Import SQL DDL (Reverse Engineer)', subtitle: 'Parse CREATE TABLE scripts into ERD', keywords: 'reverse engineer paste sql' },
     { id: 'act:ddl', category: 'Action', title: 'Show Generated SQL DDL', subtitle: 'Expand bottom drawer to SQL DDL preview', keywords: 'compile schema sql' },
-    { id: 'act:save-file', category: 'Action', title: 'Save Project File (.dbbuilder.json)', subtitle: 'Download current project snapshot', keywords: 'export json backup' }
+    { id: 'act:backup', category: 'Action', title: 'Create Backup Snapshot Now', subtitle: 'Store a password-free recovery backup point', keywords: 'backup restore recover snapshot safety' },
+    { id: 'act:toggle-theme', category: 'Action', title: 'Toggle Dark / Light Theme', subtitle: 'Switch the studio interface theme', keywords: 'theme dark light mode appearance' },
+    { id: 'act:save-file', category: 'Action', title: 'Save Project File (.dbbuilder.json)', subtitle: 'Download current project snapshot (passwords stripped)', keywords: 'export json backup' }
   );
 
   if (params.canUndo) {
@@ -60,13 +66,15 @@ export function buildCommandItems(params: {
 
   // Workspaces
   const workspaces: { id: WorkspaceTab; label: string; desc: string }[] = [
+    { id: 'overview', label: 'Overview Dashboard', desc: 'Health score, backups, roles, and activity' },
     { id: 'schema', label: 'Schema Designer (ERD)', desc: 'Visual tables, groups, and relations' },
     { id: 'connections', label: 'Connections', desc: 'Database connection profiles' },
-    { id: 'sql', label: 'SQL Editor', desc: 'Run queries and manage saved library' },
+    { id: 'sql', label: 'SQL Editor', desc: 'Run queries, history, and saved library' },
     { id: 'grid', label: 'Data Grid', desc: 'Edit rows, import CSV/JSON, generate seed data' },
-    { id: 'diff', label: 'Diff & Migrations', desc: 'Compare snapshots and UP/DOWN scripts' },
-    { id: 'export', label: 'Export Hub', desc: 'SQL, Prisma, Drizzle, OpenAPI, DBML, CSV' },
+    { id: 'diff', label: 'Diff & Migrations', desc: 'Compare snapshots, restore, and UP/DOWN scripts' },
+    { id: 'export', label: 'Export Hub', desc: 'SQL, Prisma, Drizzle, Markdown, PDF docs' },
     { id: 'ai', label: 'AI Architect', desc: 'Prompt-to-DB, audits, and SQL assistant' },
+    { id: 'training', label: 'Training Manual', desc: 'Interactive 6-lesson user guide' },
   ];
   for (const w of workspaces) {
     items.push({ id: `ws:${w.id}`, category: 'Workspace', title: w.label, subtitle: w.desc });

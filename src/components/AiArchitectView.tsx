@@ -482,7 +482,7 @@ export const AiArchitectView: React.FC<AiArchitectViewProps> = ({
   ];
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden bg-[#0B0E14]">
+    <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden bg-[#0B0E14]">
       {/* Header bar */}
       <div className="px-4 py-2.5 border-b border-[#252C3D] bg-[#11151E] flex items-center justify-between gap-3 flex-wrap shrink-0">
         <div className="flex items-center gap-2.5">
@@ -638,7 +638,7 @@ export const AiArchitectView: React.FC<AiArchitectViewProps> = ({
                     className="w-full bg-[#0B0E14] border border-[#252C3D] focus:border-[#3B82F6] rounded-md px-3 py-2 text-xs text-[#E6EAF2] placeholder:text-[#68758E] outline-none"
                   />
 
-                  <div className="flex items-center justify-between pt-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                     <span className="text-[11px] text-[#68758E]">
                       Active schema: {schema.tables.length} tables · {schema.foreignKeys.length} FKs
                     </span>
@@ -646,7 +646,7 @@ export const AiArchitectView: React.FC<AiArchitectViewProps> = ({
                       type="button"
                       disabled={loading}
                       onClick={() => void handleGenerate()}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#3B82F6] hover:bg-[#2563EB] disabled:opacity-60 rounded-md transition-colors"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#3B82F6] hover:bg-[#2563EB] disabled:opacity-60 rounded-md transition-colors whitespace-nowrap shrink-0"
                     >
                       {loading ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -869,16 +869,18 @@ export const AiArchitectView: React.FC<AiArchitectViewProps> = ({
 
                     {adviseResult.suggestions.map((s) => {
                       const checked = selectedSuggestionIds.has(s.id);
+                      const checkboxId = `advise-suggestion-${s.id}`;
                       return (
-                        <label
+                        <div
                           key={s.id}
-                          className={`p-3.5 rounded-lg border flex items-start gap-3 cursor-pointer transition-colors ${
+                          className={`p-3.5 rounded-lg border flex items-start gap-3 transition-colors ${
                             checked
                               ? 'bg-[#1D2432] border-[#3B82F6]/50'
                               : 'bg-[#11151E] border-[#252C3D] hover:border-[#323B52]'
                           }`}
                         >
                           <input
+                            id={checkboxId}
                             type="checkbox"
                             checked={checked}
                             onChange={() =>
@@ -889,10 +891,10 @@ export const AiArchitectView: React.FC<AiArchitectViewProps> = ({
                                 return next;
                               })
                             }
-                            className="mt-0.5 accent-[#3B82F6]"
+                            className="mt-0.5 accent-[#3B82F6] cursor-pointer"
                           />
                           <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-2 flex-wrap">
                               <span
                                 className={`font-mono text-[10px] uppercase font-semibold ${
                                   s.priority === 'high'
@@ -904,7 +906,12 @@ export const AiArchitectView: React.FC<AiArchitectViewProps> = ({
                               >
                                 {s.priority}
                               </span>
-                              <span className="text-xs font-semibold text-[#E6EAF2]">{s.title}</span>
+                              <label
+                                htmlFor={checkboxId}
+                                className="text-xs font-semibold text-[#E6EAF2] cursor-pointer"
+                              >
+                                {s.title}
+                              </label>
                               <span className="font-mono text-[10px] text-[#68758E]">
                                 {s.category}
                               </span>
@@ -912,7 +919,7 @@ export const AiArchitectView: React.FC<AiArchitectViewProps> = ({
                             <p className="text-xs text-[#94A0B8] mt-1">{s.rationale}</p>
                             <p className="text-[11px] text-[#10B981] mt-1">Impact: {s.impact}</p>
                           </div>
-                        </label>
+                        </div>
                       );
                     })}
                   </div>

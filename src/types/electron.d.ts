@@ -1,4 +1,10 @@
-import type { ConnectionEngine, ConnectionProfile, QueryResult, RowRecord } from './schema';
+import type {
+  CanonicalSchema,
+  ConnectionEngine,
+  ConnectionProfile,
+  QueryResult,
+  RowRecord,
+} from './schema';
 
 export type SupportedNativeEngine = 'postgres' | 'mysql' | 'mariadb' | 'mssql' | 'sqlite';
 
@@ -21,6 +27,15 @@ export interface DbTestResult {
   engine: ConnectionEngine;
   latencyMs: number;
   serverVersion?: string;
+  message: string;
+}
+
+export interface DbConnectResult {
+  ok: boolean;
+  profileId: string;
+  engine?: ConnectionEngine;
+  serverVersion?: string;
+  latencyMs: number;
   message: string;
 }
 
@@ -69,6 +84,22 @@ export interface DbIntrospectResponse {
   error?: string;
 }
 
+export interface DbCanonicalIntrospectResponse {
+  ok: boolean;
+  schema?: CanonicalSchema;
+  message?: string;
+  error?: string;
+}
+
+export interface DbMigrationResult {
+  ok: boolean;
+  appliedCount: number;
+  rolledBack: boolean;
+  durationMs: number;
+  message: string;
+  error?: string;
+}
+
 export interface SaveFileDialogResult {
   ok: boolean;
   canceled?: boolean;
@@ -76,7 +107,20 @@ export interface SaveFileDialogResult {
   error?: string;
 }
 
+export interface SecretsSaveResult {
+  ok: boolean;
+  error?: string;
+}
+
+export interface SecretsGetResult {
+  ok: boolean;
+  password?: string | null;
+  error?: string;
+}
+
 export interface DbForgeDesktopAPI {
+  isDesktop: true;
+  // Flat legacy API preserved for existing callers
   getRuntimeInfo: () => Promise<DesktopRuntimeInfo>;
   testConnection: (profile: ConnectionProfile) => Promise<DbTestResult>;
   executeQuery: (request: DbQueryRequest) => Promise<DbQueryResponse>;
@@ -84,6 +128,28 @@ export interface DbForgeDesktopAPI {
   disconnect: (profileId: string) => Promise<{ ok: boolean }>;
   pickSqliteFile: () => Promise<string | null>;
   saveProjectDialog: (defaultName: string, content: string) => Promise<SaveFileDialogResult>;
+
+  // Structured namespaces
+  db: {
+    testConnection: (profile: ConnectionProfile) => Promise<DbTestResult>;
+    connect: (profileId: string, profile: ConnectionProfile) => Promise<DbConnectResult>;
+    disconnect: (profileId: string) => Promise<{ ok: boolean }>;
+    executeQuery: (
+      profileId: string,
+      sql: string,
+      params?: SqlParam[]
+    ) => Promise<DbQueryResponse>;
+    introspectSchema: (profileId: string) => Promise<DbCanonicalIntrospectResponse>;
+    applyMigration: (profileId: string, statements: string[]) => Promise<DbMigrationResult>;
+  };
+  file: {
+    openSqliteDialog: () => Promise<string | null>;
+    saveExportDialog: (defaultName: string, content: string) => Promise<SaveFileDialogResult>;
+  };
+  secrets: {
+    savePassword: (profileId: string, password: string) => Promise<SecretsSaveResult>;
+    getPassword: (profileId: string) => Promise<SecretsGetResult>;
+  };
 }
 
 declare global {

@@ -15,6 +15,7 @@ import {
 } from '../compilers/ormCompiler';
 import type { DatabaseProject, SqlDialect } from '../types/schema';
 import { copyToClipboard, downloadExcelDictionary, downloadTextFile } from '../utils/download';
+import { compileHtmlDocs, compileMarkdownDocs } from '../utils/docGenerator';
 import { SqlHighlight } from './SqlHighlight';
 
 type ExportFormatId =
@@ -28,6 +29,8 @@ type ExportFormatId =
   | 'dbml'
   | 'openapi'
   | 'csv'
+  | 'markdown'
+  | 'html-docs'
   | 'env';
 
 const EXPORT_GROUPS: {
@@ -55,6 +58,8 @@ const EXPORT_GROUPS: {
   {
     group: 'API, Docs & Config',
     items: [
+      { id: 'markdown', label: 'Markdown Documentation', ext: '.md', lang: 'code' },
+      { id: 'html-docs', label: 'HTML / Print-to-PDF Docs', ext: '.html', lang: 'code' },
       { id: 'csv', label: 'Data Dictionary (CSV / XLSX)', ext: '.csv', lang: 'code' },
       { id: 'openapi', label: 'OpenAPI 3.0 Spec', ext: '.json', lang: 'json' },
       { id: 'env', label: '.env Connection Strings', ext: '.env', lang: 'code' },
@@ -100,6 +105,10 @@ export const ExportHubView: React.FC<ExportHubViewProps> = ({
         return compileOpenAPI(project.schema, project.name);
       case 'csv':
         return compileDataDictionaryCSV(project.schema);
+      case 'markdown':
+        return compileMarkdownDocs(project);
+      case 'html-docs':
+        return compileHtmlDocs(project);
       case 'env':
         return compileEnvConfig(project.dialect, project.name, project.connections[0]);
     }
@@ -122,15 +131,23 @@ export const ExportHubView: React.FC<ExportHubViewProps> = ({
     downloadTextFile(
       filename,
       output,
-      format === 'openapi' ? 'application/json' : format === 'csv' ? 'text/csv' : 'text/plain'
+      format === 'openapi'
+        ? 'application/json'
+        : format === 'csv'
+          ? 'text/csv'
+          : format === 'html-docs'
+            ? 'text/html'
+            : format === 'markdown'
+              ? 'text/markdown'
+              : 'text/plain'
     );
     onNotify(`Downloaded ${filename}`, 'success');
   };
 
   return (
-    <div className="flex-1 flex overflow-hidden bg-[#0B0E14]">
+    <div className="flex-1 flex flex-col md:flex-row min-w-0 min-h-0 overflow-hidden bg-[#0B0E14]">
       {/* Format picker rail */}
-      <aside className="w-[248px] shrink-0 border-r border-[#252C3D] bg-[#11151E] p-3 overflow-y-auto flex flex-col gap-3">
+      <aside className="w-full md:w-[248px] max-h-48 md:max-h-none shrink-0 border-b md:border-b-0 md:border-r border-[#252C3D] bg-[#11151E] p-3 overflow-y-auto flex flex-col gap-3">
         <div className="flex items-center gap-2 text-xs font-semibold text-[#E6EAF2]">
           <PackageOpen className="w-4 h-4 text-[#60A5FA]" />
           <span>Export & Compatibility</span>
@@ -182,7 +199,7 @@ export const ExportHubView: React.FC<ExportHubViewProps> = ({
 
       {/* Live preview pane */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        <div className="h-12 px-4 bg-[#11151E] border-b border-[#252C3D] flex items-center justify-between gap-3 shrink-0">
+        <div className="min-h-12 px-4 py-2 bg-[#11151E] border-b border-[#252C3D] flex flex-wrap items-center justify-between gap-2 shrink-0">
           <div className="min-w-0">
             <h1 className="text-xs font-semibold text-[#E6EAF2] truncate">
               {activeMeta.label}

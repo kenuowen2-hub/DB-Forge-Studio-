@@ -9,6 +9,8 @@ import type {
 
 export type AiModelId = 'gemini-helium' | 'gemini-3.5-flash-lite';
 
+export const DEFAULT_AI_MODEL: AiModelId = 'gemini-3.5-flash-lite';
+
 export type AiThinkingLevel = 'low' | 'medium' | 'high';
 
 export type AiWorkspaceMode = 'generate' | 'analyze' | 'advise' | 'assist' | 'crash-test' | 'perf-audit';
@@ -121,18 +123,21 @@ export interface AiGeneratedSchemaPayload {
   sampleRows: AiSeedTableRows[];
 }
 
-export type AiPatchKind =
-  | 'addTable'
-  | 'addColumn'
-  | 'modifyColumn'
-  | 'addForeignKey'
-  | 'addIndex'
-  | 'addView'
-  | 'addQuery'
-  | 'patchRows'
-  | 'dropTable'
-  | 'dropColumn'
-  | 'deleteRows';
+export const PATCH_OP_KINDS = [
+  'addTable',
+  'addColumn',
+  'modifyColumn',
+  'addForeignKey',
+  'addIndex',
+  'addView',
+  'addQuery',
+  'patchRows',
+  'dropTable',
+  'dropColumn',
+  'deleteRows',
+] as const;
+
+export type AiPatchKind = (typeof PATCH_OP_KINDS)[number];
 
 export interface AiPatchOperation {
   op: AiPatchKind;

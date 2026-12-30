@@ -89,8 +89,6 @@ export const AiCopilotDrawer: React.FC<AiCopilotDrawerProps> = ({
     }
   }, [messages.length, loading, open]);
 
-  if (!open) return null;
-
   const makeMsg = (msg: Omit<AiCopilotMessage, 'id' | 'timestamp'>): AiCopilotMessage => ({
     ...msg,
     id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
@@ -227,7 +225,12 @@ export const AiCopilotDrawer: React.FC<AiCopilotDrawerProps> = ({
   return (
     <aside
       aria-label="AI Copilot drawer"
-      className="fixed top-12 right-0 bottom-0 z-40 w-[380px] max-w-[92vw] bg-[#11151E] border-l border-[#252C3D] shadow-2xl flex flex-col overflow-hidden"
+      aria-hidden={!open}
+      className={`fixed top-12 right-0 bottom-0 z-40 w-[380px] max-w-[92vw] bg-[#11151E] border-l border-[#252C3D] shadow-2xl flex flex-col overflow-hidden transition-[transform,opacity,visibility] duration-200 ease-out ${
+        open
+          ? 'translate-x-0 opacity-100 visible'
+          : 'translate-x-full opacity-0 pointer-events-none invisible'
+      }`}
     >
       {/* Header */}
       <div className="px-3.5 py-2.5 border-b border-[#252C3D] flex items-center justify-between gap-2 shrink-0">

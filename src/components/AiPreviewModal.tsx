@@ -231,6 +231,7 @@ interface AiDestructiveConfirmModalProps {
   open: boolean;
   title: string;
   operations: AiPatchOperation[];
+  staleWarning?: string;
   onCancel: () => void;
   onConfirm: () => void;
 }
@@ -239,6 +240,7 @@ export const AiDestructiveConfirmModal: React.FC<AiDestructiveConfirmModalProps>
   open,
   title,
   operations,
+  staleWarning,
   onCancel,
   onConfirm,
 }) => {
@@ -258,6 +260,11 @@ export const AiDestructiveConfirmModal: React.FC<AiDestructiveConfirmModalProps>
         </div>
 
         <div className="p-4 flex flex-col gap-3">
+          {staleWarning && (
+            <div className="p-2.5 rounded bg-[#F59E0B]/15 border border-[#F59E0B]/40 text-[11.5px] text-[#FDE68A] leading-snug">
+              {staleWarning}
+            </div>
+          )}
           <p className="text-xs text-[#C5CEE0] leading-relaxed">
             The following AI change(s) remove schema objects or data rows. DBForge Studio will automatically save a baseline snapshot before applying so you can revert at any time.
           </p>

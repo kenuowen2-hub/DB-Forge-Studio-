@@ -24,6 +24,33 @@ const VALID_TYPES = new Set<string>(ABSTRACT_DATA_TYPES);
 const VALID_REF_ACTIONS = new Set<string>(['CASCADE', 'SET NULL', 'RESTRICT', 'NO ACTION']);
 const VALID_CARDINALITIES = new Set<string>(['1:1', '1:N', 'N:M']);
 
+export function deepClone<T>(value: T): T {
+  if (typeof structuredClone === 'function') {
+    try {
+      return structuredClone(value);
+    } catch {
+      // Fall back to JSON clone for non-cloneable wrappers
+    }
+  }
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+export function normalizeRowsJson(raw: unknown): RowRecord[] {
+  let decoded: unknown = raw;
+  if (typeof raw === 'string') {
+    try {
+      decoded = JSON.parse(raw);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(decoded)) return [];
+  return decoded.filter(
+    (item): item is RowRecord =>
+      Boolean(item) && typeof item === 'object' && !Array.isArray(item)
+  );
+}
+
 export function sanitizeIdentifier(raw: string, fallback = 'item'): string {
   const cleaned = (raw || '')
     .trim()
@@ -217,27 +244,28 @@ export function mergeGeneratedSchema(
     const src = tableByName.get(sanitizeIdentifier(fkSpec.sourceTable).toLowerCase());
     const tgt = tableByName.get(sanitizeIdentifier(fkSpec.targetTable).toLowerCase());
     if (!src || !tgt) continue;
-    const srcCol = sanitizeIdentifier(fkSpec.sourceColumn);
-    const tgtCol = sanitizeIdentifier(fkSpec.targetColumn);
-    if (!src.columns.some((c) => c.name === srcCol)) continue;
-    if (!tgt.columns.some((c) => c.name === tgtCol)) continue;
+    const srcColNorm = sanitizeIdentifier(fkSpec.sourceColumn);
+    const tgtColNorm = sanitizeIdentifier(fkSpec.targetColumn);
+    const srcColObj = src.columns.find((c) => c.name.toLowerCase() === srcColNorm.toLowerCase());
+    const tgtColObj = tgt.columns.find((c) => c.name.toLowerCase() === tgtColNorm.toLowerCase());
+    if (!srcColObj || !tgtColObj) continue;
 
     const dup = nextFks.some(
       (f) =>
         f.sourceTableId === src.id &&
-        f.sourceColumn === srcCol &&
+        f.sourceColumn.toLowerCase() === srcColObj.name.toLowerCase() &&
         f.targetTableId === tgt.id &&
-        f.targetColumn === tgtCol
+        f.targetColumn.toLowerCase() === tgtColObj.name.toLowerCase()
     );
     if (dup) continue;
 
     nextFks.push({
       id: createId('fk'),
-      name: sanitizeIdentifier(fkSpec.name || `fk_${src.name}_${srcCol}`),
+      name: sanitizeIdentifier(fkSpec.name || `fk_${src.name}_${srcColObj.name}`),
       sourceTableId: src.id,
-      sourceColumn: srcCol,
+      sourceColumn: srcColObj.name,
       targetTableId: tgt.id,
-      targetColumn: tgtCol,
+      targetColumn: tgtColObj.name,
       cardinality: VALID_CARDINALITIES.has(fkSpec.cardinality || '')
         ? (fkSpec.cardinality as Cardinality)
         : '1:N',
@@ -300,6 +328,7 @@ export interface PatchApplyResult {
   nextSqlTabs: SqlEditorTab[];
   applied: string[];
   skipped: string[];
+  warnings: string[];
   destructiveBlocked: AiPatchOperation[];
 }
 
@@ -310,11 +339,12 @@ export function applyAiPatches(
   operations: AiPatchOperation[],
   options: { allowDestructive?: boolean } = {}
 ): PatchApplyResult {
-  const nextSchema: CanonicalSchema = structuredClone(currentSchema);
-  const nextSampleRows: Record<string, RowRecord[]> = structuredClone(currentRows);
+  const nextSchema: CanonicalSchema = deepClone(currentSchema);
+  const nextSampleRows: Record<string, RowRecord[]> = deepClone(currentRows);
   const nextSqlTabs: SqlEditorTab[] = [...currentSqlTabs];
   const applied: string[] = [];
   const skipped: string[] = [];
+  const warnings: string[] = [];
   const destructiveBlocked: AiPatchOperation[] = [];
 
   for (const op of operations) {
@@ -399,30 +429,32 @@ export function applyAiPatches(
         const tgt = nextSchema.tables.find(
           (t) => t.name.toLowerCase() === sanitizeIdentifier(fk.targetTable).toLowerCase()
         );
-        const srcCol = sanitizeIdentifier(fk.sourceColumn);
-        const tgtCol = sanitizeIdentifier(fk.targetColumn);
-        if (!src || !tgt || !src.columns.some((c) => c.name === srcCol) || !tgt.columns.some((c) => c.name === tgtCol)) {
+        const srcColNorm = sanitizeIdentifier(fk.sourceColumn);
+        const tgtColNorm = sanitizeIdentifier(fk.targetColumn);
+        const srcColObj = src?.columns.find((c) => c.name.toLowerCase() === srcColNorm.toLowerCase());
+        const tgtColObj = tgt?.columns.find((c) => c.name.toLowerCase() === tgtColNorm.toLowerCase());
+        if (!src || !tgt || !srcColObj || !tgtColObj) {
           skipped.push(`Skipped foreign key "${fk.sourceTable}.${fk.sourceColumn}" → "${fk.targetTable}.${fk.targetColumn}".`);
           break;
         }
         const dup = nextSchema.foreignKeys.some(
           (f) =>
             f.sourceTableId === src.id &&
-            f.sourceColumn === srcCol &&
+            f.sourceColumn.toLowerCase() === srcColObj.name.toLowerCase() &&
             f.targetTableId === tgt.id &&
-            f.targetColumn === tgtCol
+            f.targetColumn.toLowerCase() === tgtColObj.name.toLowerCase()
         );
         if (dup) {
-          skipped.push(`Foreign key "${src.name}.${srcCol}" → "${tgt.name}.${tgtCol}" already exists.`);
+          skipped.push(`Foreign key "${src.name}.${srcColObj.name}" → "${tgt.name}.${tgtColObj.name}" already exists.`);
           break;
         }
         nextSchema.foreignKeys.push({
           id: createId('fk'),
-          name: sanitizeIdentifier(fk.name || `fk_${src.name}_${srcCol}`),
+          name: sanitizeIdentifier(fk.name || `fk_${src.name}_${srcColObj.name}`),
           sourceTableId: src.id,
-          sourceColumn: srcCol,
+          sourceColumn: srcColObj.name,
           targetTableId: tgt.id,
-          targetColumn: tgtCol,
+          targetColumn: tgtColObj.name,
           cardinality: VALID_CARDINALITIES.has(fk.cardinality || '')
             ? (fk.cardinality as Cardinality)
             : '1:N',
@@ -433,7 +465,7 @@ export function applyAiPatches(
             ? (fk.onUpdate as ReferentialAction)
             : 'CASCADE',
         });
-        applied.push(`Added foreign key "${src.name}.${srcCol}" → "${tgt.name}.${tgtCol}"`);
+        applied.push(`Added foreign key "${src.name}.${srcColObj.name}" → "${tgt.name}.${tgtColObj.name}"`);
         break;
       }
 
@@ -445,14 +477,17 @@ export function applyAiPatches(
           break;
         }
         const validCols = op.index.columns
-          .map((c) => sanitizeIdentifier(c))
-          .filter((c) => tbl.columns.some((col) => col.name === c));
+          .map((c) => {
+            const norm = sanitizeIdentifier(c).toLowerCase();
+            return tbl.columns.find((col) => col.name.toLowerCase() === norm)?.name;
+          })
+          .filter((c): c is string => Boolean(c));
         if (validCols.length === 0) {
           skipped.push(`Skipped addIndex on "${tbl.name}": columns not found.`);
           break;
         }
         const idxName = sanitizeIdentifier(op.index.name || `idx_${tbl.name}_${validCols.join('_')}`);
-        if (tbl.indexes.some((i) => i.name === idxName)) {
+        if (tbl.indexes.some((i) => i.name.toLowerCase() === idxName.toLowerCase())) {
           skipped.push(`Index "${idxName}" already exists.`);
           break;
         }
@@ -543,44 +578,87 @@ export function applyAiPatches(
         nextSchema.foreignKeys = nextSchema.foreignKeys.filter(
           (f) => f.sourceTableId !== tbl.id && f.targetTableId !== tbl.id
         );
-        delete nextSampleRows[tbl.name];
+        for (const key of Object.keys(nextSampleRows)) {
+          if (key.toLowerCase() === tbl.name.toLowerCase()) {
+            delete nextSampleRows[key];
+          }
+        }
+        const escaped = tbl.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const refRegex = new RegExp(`\\b${escaped}\\b`, 'i');
+        const affectedViews = nextSchema.views
+          .filter((v) => refRegex.test(v.query))
+          .map((v) => v.name);
+        if (affectedViews.length > 0) {
+          warnings.push(
+            `Dropped table "${tbl.name}" is still referenced by view(s): ${affectedViews.join(', ')}.`
+          );
+        }
+        const affectedTabs = nextSqlTabs
+          .filter((tab) => refRegex.test(tab.sql))
+          .map((tab) => tab.title);
+        if (affectedTabs.length > 0) {
+          warnings.push(
+            `Dropped table "${tbl.name}" is still referenced in SQL tab(s): ${affectedTabs.join(', ')}.`
+          );
+        }
         applied.push(`Dropped table "${tbl.name}"`);
         break;
       }
 
       case 'dropColumn': {
         const tblName = sanitizeIdentifier(op.tableName || '');
-        const colName = sanitizeIdentifier(op.columnName || '');
+        const colNameNorm = sanitizeIdentifier(op.columnName || '').toLowerCase();
         const tbl = nextSchema.tables.find((t) => t.name.toLowerCase() === tblName.toLowerCase());
-        if (!tbl || !tbl.columns.some((c) => c.name === colName)) {
-          skipped.push(`Column "${tblName}.${colName}" not found for drop.`);
+        const targetCol = tbl?.columns.find((c) => c.name.toLowerCase() === colNameNorm);
+        if (!tbl || !targetCol) {
+          skipped.push(`Column "${tblName}.${op.columnName || ''}" not found for drop.`);
           break;
         }
-        tbl.columns = tbl.columns.filter((c) => c.name !== colName);
+        const colLower = targetCol.name.toLowerCase();
+        tbl.columns = tbl.columns.filter((c) => c.name.toLowerCase() !== colLower);
         tbl.indexes = tbl.indexes
-          .map((idx) => ({ ...idx, columns: idx.columns.filter((c) => c !== colName) }))
+          .map((idx) => ({
+            ...idx,
+            columns: idx.columns.filter((c) => c.toLowerCase() !== colLower),
+          }))
           .filter((idx) => idx.columns.length > 0);
-        if (nextSampleRows[tbl.name]) {
-          nextSampleRows[tbl.name] = nextSampleRows[tbl.name].map((r) => {
+        const rowKey = Object.keys(nextSampleRows).find(
+          (k) => k.toLowerCase() === tbl.name.toLowerCase()
+        );
+        if (rowKey && nextSampleRows[rowKey]) {
+          nextSampleRows[rowKey] = nextSampleRows[rowKey].map((r) => {
             const copy = { ...r };
-            delete copy[colName];
+            for (const key of Object.keys(copy)) {
+              if (key.toLowerCase() === colLower) {
+                delete copy[key];
+              }
+            }
             return copy;
           });
         }
-        applied.push(`Dropped column "${tbl.name}.${colName}"`);
+        applied.push(`Dropped column "${tbl.name}.${targetCol.name}"`);
         break;
       }
 
       case 'deleteRows': {
-        const tblName = sanitizeIdentifier(op.tableName || '');
-        const rows = nextSampleRows[tblName];
-        if (!rows || !op.rowIndicesToDelete?.length) {
-          skipped.push(`No matching rows found in "${tblName}".`);
+        const tblName = sanitizeIdentifier(op.tableName || '').toLowerCase();
+        const matchedKey = Object.keys(nextSampleRows).find(
+          (k) => k.toLowerCase() === tblName
+        );
+        const rows = matchedKey ? nextSampleRows[matchedKey] : undefined;
+        if (!matchedKey || !rows || !op.rowIndicesToDelete?.length) {
+          skipped.push(`No matching rows found in "${op.tableName || tblName}".`);
           break;
         }
-        const toDrop = new Set(op.rowIndicesToDelete);
-        nextSampleRows[tblName] = rows.filter((_, i) => !toDrop.has(i));
-        applied.push(`Deleted ${toDrop.size} row(s) from "${tblName}"`);
+        const toDrop = new Set(
+          op.rowIndicesToDelete.filter((i) => Number.isInteger(i) && i >= 0 && i < rows.length)
+        );
+        if (toDrop.size === 0) {
+          skipped.push(`No valid row indices to delete in "${matchedKey}".`);
+          break;
+        }
+        nextSampleRows[matchedKey] = rows.filter((_, i) => !toDrop.has(i));
+        applied.push(`Deleted ${toDrop.size} row(s) from "${matchedKey}"`);
         break;
       }
     }
@@ -592,6 +670,7 @@ export function applyAiPatches(
     nextSqlTabs,
     applied,
     skipped,
+    warnings,
     destructiveBlocked,
   };
 }

@@ -13,6 +13,30 @@ import {
 import { compileSchemaDDL, validateSchema } from './compilers/sqlCompiler';
 import { computeSchemaDiff } from './utils/schemaDiff';
 import { copyToClipboard, downloadTextFile, isValidProjectFile } from './utils/download';
+import { sanitizeProjectForStorage } from './utils/securityHelpers';
+import {
+  appendBackup,
+  createBackupRecord,
+  loadBackupsFromStorage,
+  saveBackupsToStorage,
+  type ProjectBackupRecord,
+} from './utils/backupStore';
+import {
+  WORKSPACE_ROLE_POLICIES,
+  loadWorkspaceRole,
+  saveWorkspaceRole,
+  type WorkspaceRole,
+} from './utils/rolePolicy';
+import {
+  loadPanelLayout,
+  savePanelLayout,
+  setSinglePanelVisibility,
+  toggleSinglePanel,
+  toggleZenMode,
+  type PanelKey,
+  type PersistedPanelLayout,
+} from './utils/panelLayout';
+import { ChevronLeft, ChevronRight, ChevronUp, Minimize2 } from 'lucide-react';
 import {
   createId,
   type CanonicalSchema,
@@ -20,6 +44,7 @@ import {
   type ConsoleLogEntry,
   type DatabaseProject,
   type ForeignKey,
+  type QueryHistoryEntry,
   type RowRecord,
   type SavedQuery,
   type SchemaEnum,
@@ -54,24 +79,29 @@ import { ProjectSwitcherModal } from './components/ProjectSwitcherModal';
 import { CommandPaletteModal } from './components/CommandPaletteModal';
 import { CompositeIndexWizardModal } from './components/CompositeIndexWizardModal';
 import { ErdExportModal } from './components/ErdExportModal';
+import { OverviewDashboardView } from './components/OverviewDashboardView';
+import { TrainingManualView } from './components/TrainingManualView';
 import {
   applyAiPatches,
+  deepClone,
   fetchAiStatus,
   mergeGeneratedSchema,
 } from './services/aiSchemaService';
-import type {
-  AiChangeHistoryEntry,
-  AiCopilotMessage,
-  AiGeneratedSchemaPayload,
-  AiModelId,
-  AiPatchOperation,
-  AiThinkingLevel,
-  AiWorkspaceMode,
+import {
+  DEFAULT_AI_MODEL,
+  type AiChangeHistoryEntry,
+  type AiCopilotMessage,
+  type AiGeneratedSchemaPayload,
+  type AiModelId,
+  type AiPatchOperation,
+  type AiThinkingLevel,
+  type AiWorkspaceMode,
 } from './types/ai';
 
 const STORAGE_KEY = 'dbforge_studio_project_v1';
 const PROJECTS_STORAGE_KEY = 'dbforge_studio_projects_v1';
 const ACTIVE_PROJECT_KEY = 'dbforge_studio_active_project_id_v1';
+const THEME_STORAGE_KEY = 'dbforge_studio_theme_v1';
 
 const TABLE_COLORS = ['#3B82F6', '#10B981', '#38BDF8', '#F59E0B', '#A78BFA', '#EC4899'];
 
@@ -145,25 +175,44 @@ export default function App() {
   const [selectedViewId, setSelectedViewId] = useState<string | null>(null);
   const [selectedEnumId, setSelectedEnumId] = useState<string | null>(null);
 
-  const [drawerOpen, setDrawerOpen] = useState(true);
+  const [panelLayout, setPanelLayout] = useState<PersistedPanelLayout>(() => loadPanelLayout());
+  const leftSidebarOpen = panelLayout.visibility.leftSidebar;
+  const rightInspectorOpen = panelLayout.visibility.rightInspector;
+  const bottomDrawerOpen = panelLayout.visibility.bottomDrawer;
+  const copilotOpen = panelLayout.visibility.aiCopilot;
+  const zenMode = panelLayout.zenMode;
+
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('ddl');
   const [includeSeeds, setIncludeSeeds] = useState(false);
   const [reverseModalOpen, setReverseModalOpen] = useState(false);
   const [projectSwitcherOpen, setProjectSwitcherOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [seedOpenRequest, setSeedOpenRequest] = useState(0);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [studioTheme, setStudioTheme] = useState<'dark' | 'light'>(() => {
+    try {
+      return localStorage.getItem(THEME_STORAGE_KEY) === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+  const [workspaceRole, setWorkspaceRole] = useState<WorkspaceRole>(() => loadWorkspaceRole());
+  const [backups, setBackups] = useState<ProjectBackupRecord[]>(() => loadBackupsFromStorage());
+  const lastAutoBackupAtRef = useRef<number>(0);
+  const rolePolicy = WORKSPACE_ROLE_POLICIES[workspaceRole];
 
   // AI Architect & Copilot state
   const [aiConfigured, setAiConfigured] = useState(false);
-  const [aiModel, setAiModel] = useState<AiModelId>('gemini-3.5-flash-lite');
+  const [aiModel, setAiModel] = useState<AiModelId>(DEFAULT_AI_MODEL);
   const [aiThinkingLevel, setAiThinkingLevel] = useState<AiThinkingLevel>('low');
-  const [copilotOpen, setCopilotOpen] = useState(false);
   const [pendingGenerated, setPendingGenerated] = useState<AiGeneratedSchemaPayload | null>(null);
   const [pendingDestructive, setPendingDestructive] = useState<{
     mode: AiWorkspaceMode;
     summary: string;
     operations: AiPatchOperation[];
     model: AiModelId;
+    baseSchemaFingerprint: string;
   } | null>(null);
   const [indexWizardOpen, setIndexWizardOpen] = useState(false);
   const [indexWizardTableId, setIndexWizardTableId] = useState<string | null>(null);
@@ -207,16 +256,54 @@ export default function App() {
     };
   }, []);
 
-  // Persist multi-project store and active project to localStorage
+  // Persist multi-project store and active project to localStorage (connection passwords stripped)
   useEffect(() => {
     try {
-      localStorage.setItem(PROJECTS_STORAGE_KEY, JSON.stringify(projects));
+      const safeProjects = projects.map((p) => sanitizeProjectForStorage(p, false));
+      const safeActive = sanitizeProjectForStorage(project, false);
+      localStorage.setItem(PROJECTS_STORAGE_KEY, JSON.stringify(safeProjects));
       localStorage.setItem(ACTIVE_PROJECT_KEY, activeProjectId);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(project));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(safeActive));
     } catch {
       // Ignore storage quota errors
     }
   }, [projects, activeProjectId, project]);
+
+  useEffect(() => {
+    saveBackupsToStorage(backups);
+  }, [backups]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, studioTheme);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [studioTheme]);
+
+  useEffect(() => {
+    savePanelLayout(panelLayout);
+  }, [panelLayout]);
+
+  const handleTogglePanel = useCallback((panel: PanelKey) => {
+    setPanelLayout((prev) => toggleSinglePanel(prev, panel));
+  }, []);
+
+  const handleSetPanel = useCallback((panel: PanelKey, visible: boolean) => {
+    setPanelLayout((prev) => setSinglePanelVisibility(prev, panel, visible));
+  }, []);
+
+  const handleToggleZenMode = useCallback(() => {
+    setPanelLayout((prev) => toggleZenMode(prev));
+  }, []);
+
+  // Throttled automatic backup on meaningful schema/row updates
+  useEffect(() => {
+    const now = Date.now();
+    if (now - lastAutoBackupAtRef.current < 45000) return;
+    lastAutoBackupAtRef.current = now;
+    setBackups((prev) => appendBackup(prev, createBackupRecord(project, 'auto')));
+  }, [project.schema, project.sampleRows]);
 
   const notify = useCallback(
     (title: string, type: ToastItem['type'] = 'info') => {
@@ -277,40 +364,69 @@ export default function App() {
     });
   }, [project.schema, notify]);
 
-  // Global keyboard shortcuts for Command Palette, AI Copilot, and Undo/Redo
+  // Global keyboard shortcuts for Command Palette, Layout Panels, Zen Mode, AI Copilot, and Undo/Redo
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      const mod = e.metaKey || e.ctrlKey;
+      const key = e.key.toLowerCase();
+      const code = e.code;
+
+      if (mod && key === 'k') {
         e.preventDefault();
         setPaletteOpen((o) => !o);
         return;
       }
 
-      const target = e.target as HTMLElement;
+      const target = e.target as HTMLElement | null;
       const inInput =
+        !target ||
         target.tagName === 'INPUT' ||
         target.tagName === 'TEXTAREA' ||
-        target.tagName === 'SELECT';
+        target.tagName === 'SELECT' ||
+        target.isContentEditable;
       if (inInput) return;
 
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'a') {
+      if (mod && e.altKey && !e.shiftKey && (code === 'KeyB' || key === 'b')) {
         e.preventDefault();
-        setCopilotOpen((o) => !o);
+        handleTogglePanel('rightInspector');
         return;
       }
 
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+      if (mod && !e.altKey && !e.shiftKey && (code === 'KeyB' || key === 'b')) {
         e.preventDefault();
-        if (e.shiftKey) handleRedo();
-        else handleUndo();
-      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y') {
+        handleTogglePanel('leftSidebar');
+        return;
+      }
+
+      if (mod && !e.altKey && !e.shiftKey && (code === 'KeyJ' || key === 'j')) {
+        e.preventDefault();
+        handleTogglePanel('bottomDrawer');
+        return;
+      }
+
+      if (mod && e.shiftKey && (code === 'KeyZ' || key === 'z')) {
+        e.preventDefault();
+        handleToggleZenMode();
+        return;
+      }
+
+      if (mod && e.shiftKey && (code === 'KeyA' || key === 'a')) {
+        e.preventDefault();
+        handleTogglePanel('aiCopilot');
+        return;
+      }
+
+      if (mod && !e.shiftKey && !e.altKey && (code === 'KeyZ' || key === 'z')) {
+        e.preventDefault();
+        handleUndo();
+      } else if (mod && !e.shiftKey && !e.altKey && (code === 'KeyY' || key === 'y')) {
         e.preventDefault();
         handleRedo();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleUndo, handleRedo]);
+  }, [handleUndo, handleRedo, handleTogglePanel, handleToggleZenMode]);
 
   // Live DDL & validation
   const ddl = useMemo(
@@ -388,7 +504,7 @@ export default function App() {
     const src = project.schema.tables.find((t) => t.id === tableId);
     if (!src) return;
     const copy: SchemaTable = {
-      ...structuredClone(src),
+      ...deepClone(src),
       id: createId('tbl'),
       name: `${src.name}_copy`,
       x: src.x + 40,
@@ -610,13 +726,14 @@ export default function App() {
 
   const handleSaveProjectFile = () => {
     const safeName = project.name.toLowerCase().replace(/[^a-z0-9]+/g, '_') || 'project';
+    const sanitized = sanitizeProjectForStorage(project, false);
     downloadTextFile(
       `${safeName}.dbbuilder.json`,
-      JSON.stringify(project, null, 2),
+      JSON.stringify(sanitized, null, 2),
       'application/json'
     );
-    addLog('success', `Saved project file "${safeName}.dbbuilder.json".`);
-    notify(`Saved ${safeName}.dbbuilder.json`, 'success');
+    addLog('success', `Saved password-free project file "${safeName}.dbbuilder.json".`);
+    notify(`Saved ${safeName}.dbbuilder.json (passwords stripped)`, 'success');
   };
 
   const switchToProject = (target: DatabaseProject) => {
@@ -801,11 +918,21 @@ export default function App() {
   };
 
   const handleResetSample = () => {
+    if (!rolePolicy.canRunDestructive) {
+      notify('Reset requires the Admin role', 'warning');
+      return;
+    }
+    setResetConfirmOpen(true);
+  };
+
+  const confirmResetSample = () => {
+    setBackups((prev) => appendBackup(prev, createBackupRecord(project, 'pre-reset')));
     const fresh = createSampleProject();
     setProjects((prev) => upsertProject(prev, fresh));
     switchToProject(fresh);
-    addLog('info', 'Reset workspace to Core Ledger sample project.');
-    notify('Reset to Core Ledger sample project', 'info');
+    setResetConfirmOpen(false);
+    addLog('warning', 'Reset workspace to Core Ledger sample project (pre-reset backup saved).');
+    notify('Reset complete — pre-reset backup saved in Overview', 'info');
   };
 
   const handleSaveSnapshot = (label: string) => {
@@ -813,7 +940,7 @@ export default function App() {
       id: createId('snap'),
       label,
       createdAt: new Date().toISOString(),
-      schema: structuredClone(project.schema),
+      schema: deepClone(project.schema),
     };
     setProject((prev) => ({
       ...prev,
@@ -830,6 +957,61 @@ export default function App() {
     }));
     notify('Snapshot removed', 'info');
   };
+
+  const handleRestoreSnapshot = (snap: SchemaSnapshot) => {
+    setBackups((prev) => appendBackup(prev, createBackupRecord(project, 'pre-restore')));
+    setPast((p) => [...p.slice(-29), project.schema]);
+    setFuture([]);
+    setProject((prev) => ({
+      ...prev,
+      schema: deepClone(snap.schema),
+      updatedAt: new Date().toISOString(),
+    }));
+    addLog('warning', `Restored schema baseline "${snap.label}" (pre-restore backup saved).`);
+    notify(`Restored "${snap.label}"`, 'success');
+  };
+
+  const handleCreateBackup = () => {
+    const rec = createBackupRecord(project, 'manual');
+    setBackups((prev) => appendBackup(prev, rec));
+    addLog('success', `Created manual backup for "${project.name}" (passwords stripped).`);
+    notify('Backup snapshot saved', 'success');
+  };
+
+  const handleRestoreBackup = (backup: ProjectBackupRecord) => {
+    setBackups((prev) => appendBackup(prev, createBackupRecord(project, 'pre-restore')));
+    const restored = deepClone(backup.snapshot);
+    setProjects((prev) => upsertProject(prev, restored));
+    switchToProject(restored);
+    addLog('warning', `Restored backup "${backup.projectName}" from ${new Date(backup.createdAt).toLocaleString()}.`);
+    notify(`Restored backup "${backup.projectName}"`, 'success');
+  };
+
+  const handleClearBackups = () => {
+    setBackups([]);
+    addLog('info', 'Cleared local recovery backups.');
+    notify('Cleared recovery backups', 'info');
+  };
+
+  const handleChangeRole = (nextRole: WorkspaceRole) => {
+    setWorkspaceRole(nextRole);
+    saveWorkspaceRole(nextRole);
+    addLog('info', `Switched workspace role policy to ${WORKSPACE_ROLE_POLICIES[nextRole].label}.`);
+    notify(`Role policy: ${WORKSPACE_ROLE_POLICIES[nextRole].label}`, 'info');
+  };
+
+  const handleRecordQueryHistory = useCallback((entry: Omit<QueryHistoryEntry, 'id'>) => {
+    const full: QueryHistoryEntry = { ...entry, id: createId('qh') };
+    setProject((prev) => ({
+      ...prev,
+      queryHistory: [full, ...(prev.queryHistory ?? []).slice(0, 49)],
+    }));
+  }, [setProject]);
+
+  const handleClearQueryHistory = useCallback(() => {
+    setProject((prev) => ({ ...prev, queryHistory: [] }));
+    notify('Query execution history cleared', 'info');
+  }, [setProject, notify]);
 
   const handleDialectChange = (dialect: SqlDialect) => {
     setProject((prev) => ({ ...prev, dialect, updatedAt: new Date().toISOString() }));
@@ -882,9 +1064,6 @@ export default function App() {
 
   const handleSwitchWorkspace = useCallback((tab: WorkspaceTab) => {
     setActiveTab(tab);
-    if (tab !== 'schema') {
-      setDrawerOpen(false);
-    }
   }, []);
 
   const handleOpenSqlFromAi = useCallback(
@@ -893,7 +1072,6 @@ export default function App() {
       setSqlTabs((prev) => [...prev, { id, title: title.slice(0, 28), sql }]);
       setActiveSqlTabId(id);
       setActiveTab('sql');
-      setDrawerOpen(false);
       notify(`Opened "${title}" in SQL Editor`, 'success');
     },
     [notify]
@@ -924,8 +1102,8 @@ export default function App() {
             summary: `${summary} (safe subset)`,
             model: modelUsed,
             appliedCount: result.applied.length,
-            schemaBefore: structuredClone(project.schema),
-            sampleRowsBefore: structuredClone(project.sampleRows),
+            schemaBefore: deepClone(project.schema),
+            sampleRowsBefore: deepClone(project.sampleRows),
           };
           setPast((p) => [...p.slice(-29), project.schema]);
           setFuture([]);
@@ -944,6 +1122,7 @@ export default function App() {
           summary,
           operations: result.destructiveBlocked,
           model: modelUsed,
+          baseSchemaFingerprint: JSON.stringify(result.nextSchema),
         });
         notify('Destructive change paused for confirmation', 'warning');
         return;
@@ -960,7 +1139,7 @@ export default function App() {
               id: createId('snap'),
               label: `Pre-AI: ${summary.slice(0, 32)}`,
               createdAt: new Date().toISOString(),
-              schema: structuredClone(project.schema),
+              schema: deepClone(project.schema),
             },
           ]
         : [];
@@ -972,8 +1151,8 @@ export default function App() {
         summary,
         model: modelUsed,
         appliedCount: result.applied.length,
-        schemaBefore: structuredClone(project.schema),
-        sampleRowsBefore: structuredClone(project.sampleRows),
+        schemaBefore: deepClone(project.schema),
+        sampleRowsBefore: deepClone(project.sampleRows),
       };
 
       setPast((p) => [...p.slice(-29), project.schema]);
@@ -989,7 +1168,14 @@ export default function App() {
       }));
 
       addLog('success', `AI applied ${result.applied.length} change(s): ${result.applied.join('; ')}`);
-      notify(`Applied ${result.applied.length} AI change(s)`, 'success');
+      if (result.warnings.length > 0) {
+        for (const w of result.warnings) {
+          addLog('warning', w);
+        }
+        notify(`Applied ${result.applied.length} change(s) with ${result.warnings.length} reference warning(s)`, 'warning');
+      } else {
+        notify(`Applied ${result.applied.length} AI change(s)`, 'success');
+      }
     },
     [project.schema, project.sampleRows, sqlTabs, addLog, notify]
   );
@@ -1010,7 +1196,7 @@ export default function App() {
               id: createId('snap'),
               label: `Before AI ${mergeMode === 'replace' ? 'Replace' : 'Merge'} (${pendingGenerated.projectTitle.slice(0, 22)})`,
               createdAt: new Date().toISOString(),
-              schema: structuredClone(project.schema),
+              schema: deepClone(project.schema),
             },
           ]
         : [];
@@ -1022,8 +1208,8 @@ export default function App() {
         summary: `${mergeMode === 'replace' ? 'Replaced' : 'Merged'} "${pendingGenerated.projectTitle}" (${merged.addedTables} tbl, ${merged.addedForeignKeys} FK, ${merged.addedViews} view)`,
         model: aiModel,
         appliedCount: merged.addedTables + merged.addedForeignKeys + merged.addedViews,
-        schemaBefore: structuredClone(project.schema),
-        sampleRowsBefore: structuredClone(project.sampleRows),
+        schemaBefore: deepClone(project.schema),
+        sampleRowsBefore: deepClone(project.sampleRows),
       };
 
       setPast((p) => [...p.slice(-29), project.schema]);
@@ -1065,8 +1251,8 @@ export default function App() {
       setFuture([]);
       setProject((prev) => ({
         ...prev,
-        schema: structuredClone(target.schemaBefore),
-        sampleRows: structuredClone(target.sampleRowsBefore),
+        schema: deepClone(target.schemaBefore),
+        sampleRows: deepClone(target.sampleRowsBefore),
         aiHistory: (prev.aiHistory ?? []).map((h) =>
           h.id === entryId ? { ...h, reverted: true } : h
         ),
@@ -1112,12 +1298,18 @@ export default function App() {
       } else if (a === 'perf-audit') {
         setAiModeRequest({ mode: 'perf-audit', nonce: Date.now() });
         setActiveTab('ai');
-      } else if (a === 'copilot') setCopilotOpen((o) => !o);
+      } else if (a === 'copilot') handleTogglePanel('aiCopilot');
+      else if (a === 'toggle-left') handleTogglePanel('leftSidebar');
+      else if (a === 'toggle-bottom') handleTogglePanel('bottomDrawer');
+      else if (a === 'toggle-right') handleTogglePanel('rightInspector');
+      else if (a === 'toggle-zen') handleToggleZenMode();
       else if (a === 'import-sql') setReverseModalOpen(true);
       else if (a === 'ddl') {
         setDrawerTab('ddl');
-        setDrawerOpen(true);
-      } else if (a === 'save-file') handleSaveProjectFile();
+        handleSetPanel('bottomDrawer', true);
+      } else if (a === 'backup') handleCreateBackup();
+      else if (a === 'toggle-theme') setStudioTheme((t) => (t === 'dark' ? 'light' : 'dark'));
+      else if (a === 'save-file') handleSaveProjectFile();
       else if (a === 'undo') handleUndo();
       else if (a === 'redo') handleRedo();
     } else if (kind === 'ws') {
@@ -1165,7 +1357,10 @@ export default function App() {
   };
 
   return (
-    <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#0B0E14] text-[#E6EAF2]">
+    <div
+      data-studio-theme={studioTheme}
+      className="h-screen w-screen flex flex-col overflow-hidden bg-[#0B0E14] text-[#E6EAF2]"
+    >
       {/* Top IDE Toolbar */}
       <TopToolbar
         projectName={project.name}
@@ -1184,7 +1379,7 @@ export default function App() {
         onOpenReverseEngineer={() => setReverseModalOpen(true)}
         onGenerateSql={() => {
           setDrawerTab('ddl');
-          setDrawerOpen(true);
+          handleSetPanel('bottomDrawer', true);
           notify(`Compiled ${project.dialect.toUpperCase()} DDL`, 'success');
         }}
         onOpenExport={() => handleSwitchWorkspace('export')}
@@ -1192,18 +1387,36 @@ export default function App() {
           handleSwitchWorkspace('sql');
         }}
         copilotOpen={copilotOpen}
-        onToggleCopilot={() => setCopilotOpen((o) => !o)}
+        onToggleCopilot={() => handleTogglePanel('aiCopilot')}
         projectCount={projects.length}
         onOpenProjectSwitcher={() => setProjectSwitcherOpen(true)}
         onOpenCommandPalette={() => setPaletteOpen(true)}
+        studioTheme={studioTheme}
+        onToggleTheme={() => setStudioTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+        onToggleMobileSidebar={() => setMobileSidebarOpen((o) => !o)}
+        workspaceRole={workspaceRole}
+        onOpenGovernance={() => handleSwitchWorkspace('overview')}
+        canRunDestructive={rolePolicy.canRunDestructive}
+        leftSidebarOpen={leftSidebarOpen}
+        rightInspectorOpen={rightInspectorOpen}
+        bottomDrawerOpen={bottomDrawerOpen}
+        zenMode={zenMode}
+        onToggleLeftSidebar={() => handleTogglePanel('leftSidebar')}
+        onToggleRightInspector={() => handleTogglePanel('rightInspector')}
+        onToggleBottomDrawer={() => handleTogglePanel('bottomDrawer')}
+        onToggleZenMode={handleToggleZenMode}
       />
 
       {/* Middle IDE Area */}
-      <div className="flex-1 flex min-h-0 overflow-hidden">
+      <div className="relative flex-1 flex min-h-0 overflow-hidden">
         <LeftSidebar
           activeTab={activeTab}
           onTabChange={handleSwitchWorkspace}
           schema={project.schema}
+          mobileOpen={mobileSidebarOpen}
+          onCloseMobile={() => setMobileSidebarOpen(false)}
+          desktopOpen={leftSidebarOpen}
+          onCollapseDesktop={() => handleSetPanel('leftSidebar', false)}
           selectedTableId={selectedTableId}
           selectedColumnId={selectedColumnId}
           selectedViewId={selectedViewId}
@@ -1248,6 +1461,33 @@ export default function App() {
         />
 
         <main className="flex-1 flex min-w-0 min-h-0 overflow-hidden">
+          {activeTab === 'overview' && (
+            <OverviewDashboardView
+              project={project}
+              logs={logs}
+              backups={backups}
+              workspaceRole={workspaceRole}
+              onChangeRole={handleChangeRole}
+              onCreateBackup={handleCreateBackup}
+              onRestoreBackup={handleRestoreBackup}
+              onClearBackups={handleClearBackups}
+              onOpenWorkspace={handleSwitchWorkspace}
+              onOpenPerfAudit={() => {
+                setAiModeRequest({ mode: 'perf-audit', nonce: Date.now() });
+                setActiveTab('ai');
+              }}
+              onOpenCrashTest={() => {
+                setAiModeRequest({ mode: 'crash-test', nonce: Date.now() });
+                setActiveTab('ai');
+              }}
+              onOpenSeedGenerator={() => {
+                setActiveTab('grid');
+                setSeedOpenRequest((n) => n + 1);
+              }}
+              onNotify={notify}
+            />
+          )}
+
           {activeTab === 'schema' && (
             <>
               <ErdCanvas
@@ -1296,37 +1536,49 @@ export default function App() {
                 onNotify={notify}
               />
 
-              <RightInspector
-                schema={project.schema}
-                selectedTableId={selectedTableId}
-                selectedColumnId={selectedColumnId}
-                selectedFkId={selectedFkId}
-                selectedViewId={selectedViewId}
-                selectedEnumId={selectedEnumId}
-                onSelectColumn={(tblId, colId) => {
-                  setSelectedTableId(tblId);
-                  setSelectedColumnId(colId);
-                  setSelectedFkId(null);
-                  setSelectedViewId(null);
-                  setSelectedEnumId(null);
-                }}
-                onUpdateTable={handleUpdateTable}
-                onDuplicateTable={handleDuplicateTable}
-                onDeleteTable={handleDeleteTable}
-                onUpdateFk={handleUpdateFk}
-                onDeleteFk={handleDeleteFk}
-                onCreateForeignKey={handleCreateForeignKey}
-                onUpdateView={handleUpdateView}
-                onDeleteView={handleDeleteView}
-                onRunViewSql={handleRunViewSql}
-                onUpdateEnum={handleUpdateEnum}
-                onDeleteEnum={handleDeleteEnum}
-                onAddTable={handleAddTable}
-                onOpenIndexWizard={(tblId) => {
-                  setIndexWizardTableId(tblId);
-                  setIndexWizardOpen(true);
-                }}
-              />
+              <div
+                aria-hidden={!rightInspectorOpen}
+                className={`hidden md:flex shrink-0 h-full overflow-hidden transition-[width,opacity,visibility] duration-200 ease-out ${
+                  rightInspectorOpen
+                    ? 'w-[300px] opacity-100 visible'
+                    : 'w-0 opacity-0 pointer-events-none invisible'
+                }`}
+              >
+                <div className="w-[300px] h-full flex">
+                  <RightInspector
+                    schema={project.schema}
+                    selectedTableId={selectedTableId}
+                    selectedColumnId={selectedColumnId}
+                    selectedFkId={selectedFkId}
+                    selectedViewId={selectedViewId}
+                    selectedEnumId={selectedEnumId}
+                    onSelectColumn={(tblId, colId) => {
+                      setSelectedTableId(tblId);
+                      setSelectedColumnId(colId);
+                      setSelectedFkId(null);
+                      setSelectedViewId(null);
+                      setSelectedEnumId(null);
+                    }}
+                    onUpdateTable={handleUpdateTable}
+                    onDuplicateTable={handleDuplicateTable}
+                    onDeleteTable={handleDeleteTable}
+                    onUpdateFk={handleUpdateFk}
+                    onDeleteFk={handleDeleteFk}
+                    onCreateForeignKey={handleCreateForeignKey}
+                    onUpdateView={handleUpdateView}
+                    onDeleteView={handleDeleteView}
+                    onRunViewSql={handleRunViewSql}
+                    onUpdateEnum={handleUpdateEnum}
+                    onDeleteEnum={handleDeleteEnum}
+                    onAddTable={handleAddTable}
+                    onOpenIndexWizard={(tblId) => {
+                      setIndexWizardTableId(tblId);
+                      setIndexWizardOpen(true);
+                    }}
+                    onClose={() => handleSetPanel('rightInspector', false)}
+                  />
+                </div>
+              </div>
             </>
           )}
 
@@ -1336,6 +1588,7 @@ export default function App() {
               onChangeConnections={handleUpdateConnections}
               onNotify={notify}
               onLog={addLog}
+              canManageConnections={rolePolicy.canManageConnections}
             />
           )}
 
@@ -1352,6 +1605,11 @@ export default function App() {
               savedQueries={project.savedQueries ?? []}
               onSaveQuery={handleSaveQuery}
               onDeleteSavedQuery={handleDeleteSavedQuery}
+              queryHistory={project.queryHistory ?? []}
+              onRecordQueryHistory={handleRecordQueryHistory}
+              onClearQueryHistory={handleClearQueryHistory}
+              canRunWriteSql={rolePolicy.canRunWriteSql}
+              canRunDestructive={rolePolicy.canRunDestructive}
               onLog={addLog}
               onNotify={notify}
             />
@@ -1366,6 +1624,7 @@ export default function App() {
               onNotify={notify}
               onLog={addLog}
               seedOpenRequest={seedOpenRequest}
+              canEditRows={rolePolicy.canEditRows}
             />
           )}
 
@@ -1376,6 +1635,8 @@ export default function App() {
               snapshots={project.snapshots}
               onSaveSnapshot={handleSaveSnapshot}
               onDeleteSnapshot={handleDeleteSnapshot}
+              onRestoreSnapshot={handleRestoreSnapshot}
+              canEditSchema={rolePolicy.canEditSchema}
               onNotify={notify}
             />
           )}
@@ -1384,6 +1645,14 @@ export default function App() {
             <ExportHubView
               project={project}
               onDialectChange={handleDialectChange}
+              onNotify={notify}
+            />
+          )}
+
+          {activeTab === 'training' && (
+            <TrainingManualView
+              onOpenWorkspace={handleSwitchWorkspace}
+              onTrySql={handleOpenSqlFromAi}
               onNotify={notify}
             />
           )}
@@ -1413,12 +1682,67 @@ export default function App() {
             />
           )}
         </main>
+
+        {/* Subtle Edge-Reveal Tabs for Hidden Panels */}
+        {!leftSidebarOpen && (
+          <button
+            type="button"
+            onClick={() => handleSetPanel('leftSidebar', true)}
+            aria-label="Show Left Sidebar"
+            title="Show Left Sidebar (Ctrl+B)"
+            className="hidden lg:flex items-center justify-center absolute left-0 top-1/2 -translate-y-1/2 z-30 h-14 w-4 rounded-r-md bg-[#11151E]/90 hover:bg-[#1D2432] border border-l-0 border-[#252C3D] text-[#94A0B8] hover:text-[#60A5FA] shadow-md transition-colors cursor-pointer"
+          >
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+        )}
+
+        {activeTab === 'schema' && !rightInspectorOpen && (
+          <button
+            type="button"
+            onClick={() => handleSetPanel('rightInspector', true)}
+            aria-label="Show Right Inspector"
+            title="Show Right Inspector (Ctrl+Alt+B)"
+            className="hidden md:flex items-center justify-center absolute right-0 top-1/2 -translate-y-1/2 z-30 h-14 w-4 rounded-l-md bg-[#11151E]/90 hover:bg-[#1D2432] border border-r-0 border-[#252C3D] text-[#94A0B8] hover:text-[#60A5FA] shadow-md transition-colors cursor-pointer"
+          >
+            <ChevronLeft className="w-3.5 h-3.5" />
+          </button>
+        )}
+
+        {(!bottomDrawerOpen || zenMode) && (
+          <div className="flex items-center gap-1.5 absolute bottom-0 left-1/2 -translate-x-1/2 z-30">
+            {!bottomDrawerOpen && (
+              <button
+                type="button"
+                onClick={() => handleSetPanel('bottomDrawer', true)}
+                aria-label="Show Bottom Drawer"
+                title="Show Bottom Drawer (Ctrl+J)"
+                className="flex items-center gap-1.5 h-5 px-3 rounded-t-md bg-[#11151E]/95 hover:bg-[#1D2432] border border-b-0 border-[#252C3D] text-[10px] font-medium text-[#94A0B8] hover:text-[#60A5FA] shadow-md transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <ChevronUp className="w-3 h-3" />
+                <span>SQL · Console · Validation</span>
+              </button>
+            )}
+            {zenMode && (
+              <button
+                type="button"
+                onClick={handleToggleZenMode}
+                aria-label="Exit Focus / Zen Mode"
+                title="Restore previous panel layout (Ctrl+Shift+Z)"
+                className="flex items-center gap-1.5 h-5 px-2.5 rounded-t-md bg-[#11151E]/95 hover:bg-[#1D2432] border border-b-0 border-[#3B82F6]/60 text-[10px] font-medium text-[#E6EAF2] shadow-md transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Minimize2 className="w-3 h-3 text-[#60A5FA]" />
+                <span>Exit Zen Mode</span>
+                <span className="font-mono text-[9.5px] text-[#94A0B8]">Ctrl+Shift+Z</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Bottom Collapsible Drawer */}
       <BottomDrawer
-        open={drawerOpen}
-        onToggle={() => setDrawerOpen((o) => !o)}
+        open={bottomDrawerOpen}
+        onToggle={() => handleTogglePanel('bottomDrawer')}
         activeTab={drawerTab}
         onTabChange={setDrawerTab}
         ddl={ddl}
@@ -1465,6 +1789,12 @@ export default function App() {
         open={Boolean(pendingDestructive)}
         title={pendingDestructive?.summary || 'Confirm destructive AI changes'}
         operations={pendingDestructive?.operations || []}
+        staleWarning={
+          pendingDestructive &&
+          JSON.stringify(project.schema) !== pendingDestructive.baseSchemaFingerprint
+            ? 'The active schema changed while this dialog was open. Confirming will re-validate and apply these changes against the latest schema.'
+            : undefined
+        }
         onCancel={() => setPendingDestructive(null)}
         onConfirm={() => {
           if (!pendingDestructive) return;
@@ -1483,7 +1813,7 @@ export default function App() {
       {/* Slide-over AI Copilot Drawer */}
       <AiCopilotDrawer
         open={copilotOpen}
-        onClose={() => setCopilotOpen(false)}
+        onClose={() => handleSetPanel('aiCopilot', false)}
         schema={project.schema}
         sampleRows={project.sampleRows}
         dialect={project.dialect}
@@ -1548,6 +1878,41 @@ export default function App() {
         projectName={project.name}
         onNotify={notify}
       />
+
+      {/* Reset sample project confirmation modal */}
+      {resetConfirmOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm workspace reset"
+          className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
+        >
+          <div className="max-w-md w-full rounded-xl bg-[#11151E] border border-[#F59E0B]/40 shadow-2xl p-5 space-y-3">
+            <h2 className="text-sm font-semibold text-[#E6EAF2]">
+              Reset to sample Core Ledger project?
+            </h2>
+            <p className="text-xs text-[#94A0B8] leading-relaxed">
+              This will replace the Core Ledger workspace with the default sample schema and rows. A password-free pre-reset backup will be saved automatically in Overview → Automatic Backups &amp; Recovery.
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setResetConfirmOpen(false)}
+                className="px-3 py-1.5 rounded text-xs font-medium text-[#C5CEE0] bg-[#161B26] border border-[#252C3D] hover:bg-[#1D2432] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmResetSample}
+                className="px-3 py-1.5 rounded text-xs font-semibold text-white bg-[#EF4444] hover:bg-[#DC2626] cursor-pointer"
+              >
+                Save Backup &amp; Reset
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Toasts */}
       <ToastContainer

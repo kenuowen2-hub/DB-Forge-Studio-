@@ -1,24 +1,53 @@
-import type {
-  AiAdvisePayload,
-  AiAnalyzePayload,
-  AiApiResult,
-  AiAssistPayload,
-  AiAssistRequest,
-  AiCrashAuditPayload,
-  AiCrashAuditRequest,
-  AiGeneratedSchemaPayload,
-  AiGenerateRequest,
-  AiSchemaActionRequest,
-  AiStatusResponse,
+import {
+  DEFAULT_AI_MODEL,
+  type AiAdvisePayload,
+  type AiAnalyzePayload,
+  type AiApiResult,
+  type AiAssistPayload,
+  type AiAssistRequest,
+  type AiCrashAuditPayload,
+  type AiCrashAuditRequest,
+  type AiGeneratedSchemaPayload,
+  type AiGenerateRequest,
+  type AiSchemaActionRequest,
+  type AiStatusResponse,
 } from '../types/ai';
 
 export {
   applyAiPatches,
+  deepClone,
   isDestructivePatch,
   mergeGeneratedSchema,
   normalizeAbstractType,
   normalizeAiColumn,
+  normalizeRowsJson,
 } from '../utils/aiPatches';
+
+function normalizeAiData<T>(data: unknown): T {
+  const obj =
+    data && typeof data === 'object' && !Array.isArray(data)
+      ? ({ ...(data as Record<string, unknown>) } as Record<string, unknown>)
+      : ({} as Record<string, unknown>);
+
+  const arrayFields = [
+    'tables',
+    'foreignKeys',
+    'views',
+    'starterQueries',
+    'sampleRows',
+    'issues',
+    'suggestions',
+    'findings',
+    'notes',
+    'patches',
+  ];
+  for (const field of arrayFields) {
+    if (field in obj && !Array.isArray(obj[field])) {
+      obj[field] = [];
+    }
+  }
+  return obj as T;
+}
 
 async function postAiJson<T>(url: string, body: unknown): Promise<AiApiResult<T>> {
   const response = await fetch(url, {
@@ -34,7 +63,17 @@ async function postAiJson<T>(url: string, body: unknown): Promise<AiApiResult<T>
       `AI request failed (HTTP ${response.status}).`;
     throw new Error(message);
   }
-  return payload as AiApiResult<T>;
+  if (!payload || typeof payload !== 'object') {
+    throw new Error('AI server returned an invalid response.');
+  }
+  const typed = payload as Partial<AiApiResult<T>>;
+  return {
+    data: normalizeAiData<T>(typed.data),
+    usage: typed.usage ?? {
+      durationMs: 0,
+      model: DEFAULT_AI_MODEL,
+    },
+  };
 }
 
 export async function fetchAiStatus(): Promise<AiStatusResponse> {
@@ -43,47 +82,124 @@ export async function fetchAiStatus(): Promise<AiStatusResponse> {
     if (!response.ok) {
       return {
         configured: false,
-        defaultModel: 'gemini-3.5-flash-lite',
-        models: ['gemini-3.5-flash-lite', 'gemini-helium'],
+        defaultModel: DEFAULT_AI_MODEL,
+        models: [DEFAULT_AI_MODEL, 'gemini-helium'],
       };
     }
-    return (await response.json()) as AiStatusResponse;
+    const raw = (await response.json()) as Partial<AiStatusResponse>;
+    return {
+      configured: Boolean(raw?.configured),
+      defaultModel: raw?.defaultModel ?? DEFAULT_AI_MODEL,
+      models:
+        Array.isArray(raw?.models) && raw.models.length > 0
+          ? raw.models
+          : [DEFAULT_AI_MODEL, 'gemini-helium'],
+    };
   } catch {
     return {
       configured: false,
-      defaultModel: 'gemini-3.5-flash-lite',
-      models: ['gemini-3.5-flash-lite', 'gemini-helium'],
+      defaultModel: DEFAULT_AI_MODEL,
+      models: [DEFAULT_AI_MODEL, 'gemini-helium'],
     };
   }
 }
 
-export function generateSchemaFromPrompt(
+export async function generateSchemaFromPrompt(
   request: AiGenerateRequest
 ): Promise<AiApiResult<AiGeneratedSchemaPayload>> {
-  return postAiJson<AiGeneratedSchemaPayload>('/api/ai/generate-schema', request);
+  const res = await postAiJson<AiGeneratedSchemaPayload>('/api/ai/generate-schema', request);
+  return {
+    ...res,
+    data: {
+      ...res.data,
+      projectTitle: res.data.projectTitle || 'Generated Database',
+      summary: res.data.summary || '',
+      tables: Array.isArray(res.data.tables) ? res.data.tables : [],
+      foreignKeys: Array.isArray(res.data.foreignKeys) ? res.data.foreignKeys : [],
+      views: Array.isArray(res.data.views) ? res.data.views : [],
+      starterQueries: Array.isArray(res.data.starterQueries) ? res.data.starterQueries : [],
+      sampleRows: Array.isArray(res.data.sampleRows) ? res.data.sampleRows : [],
+    },
+  };
 }
 
-export function analyzeSchemaWithAi(
+export async function analyzeSchemaWithAi(
   request: AiSchemaActionRequest
 ): Promise<AiApiResult<AiAnalyzePayload>> {
-  return postAiJson<AiAnalyzePayload>('/api/ai/analyze', request);
+  const res = await postAiJson<AiAnalyzePayload>('/api/ai/analyze', request);
+  return {
+    ...res,
+    data: {
+      ...res.data,
+      summary: res.data.summary || '',
+      healthScore: typeof res.data.healthScore === 'number' ? res.data.healthScore : 0,
+      issues: Array.isArray(res.data.issues)
+        ? res.data.issues.map((i) => ({
+            ...i,
+            patches: Array.isArray(i.patches) ? i.patches : [],
+          }))
+        : [],
+    },
+  };
 }
 
-export function adviseSchemaWithAi(
+export async function adviseSchemaWithAi(
   request: AiSchemaActionRequest
 ): Promise<AiApiResult<AiAdvisePayload>> {
-  return postAiJson<AiAdvisePayload>('/api/ai/advise', request);
+  const res = await postAiJson<AiAdvisePayload>('/api/ai/advise', request);
+  return {
+    ...res,
+    data: {
+      ...res.data,
+      summary: res.data.summary || '',
+      completenessScore:
+        typeof res.data.completenessScore === 'number' ? res.data.completenessScore : 0,
+      suggestions: Array.isArray(res.data.suggestions)
+        ? res.data.suggestions.map((s) => ({
+            ...s,
+            patches: Array.isArray(s.patches) ? s.patches : [],
+          }))
+        : [],
+    },
+  };
 }
 
-export function runAiAssistant(
+export async function runAiAssistant(
   request: AiAssistRequest
 ): Promise<AiApiResult<AiAssistPayload>> {
-  return postAiJson<AiAssistPayload>('/api/ai/assist', request);
+  const res = await postAiJson<AiAssistPayload>('/api/ai/assist', request);
+  return {
+    ...res,
+    data: {
+      ...res.data,
+      title: res.data.title || 'AI Assistant Response',
+      summary: res.data.summary || '',
+      language: res.data.language || 'sql',
+      code: res.data.code || '',
+      notes: Array.isArray(res.data.notes) ? res.data.notes : [],
+      patches: Array.isArray(res.data.patches) ? res.data.patches : undefined,
+    },
+  };
 }
 
-export function runAiCrashAudit(
+export async function runAiCrashAudit(
   request: AiCrashAuditRequest
 ): Promise<AiApiResult<AiCrashAuditPayload>> {
-  return postAiJson<AiCrashAuditPayload>('/api/ai/crash-test', request);
+  const res = await postAiJson<AiCrashAuditPayload>('/api/ai/crash-test', request);
+  return {
+    ...res,
+    data: {
+      ...res.data,
+      summary: res.data.summary || '',
+      verdict: res.data.verdict || 'RISK',
+      crashScore: typeof res.data.crashScore === 'number' ? res.data.crashScore : 0,
+      findings: Array.isArray(res.data.findings)
+        ? res.data.findings.map((f) => ({
+            ...f,
+            patches: Array.isArray(f.patches) ? f.patches : [],
+          }))
+        : [],
+    },
+  };
 }
 

@@ -1,3 +1,5 @@
+import { PATCH_OP_KINDS } from '../src/types/ai.ts';
+
 export const ABSTRACT_TYPE_ENUM = [
   'INT',
   'BIGINT',
@@ -132,19 +134,7 @@ export const PATCH_OP_SCHEMA = {
   properties: {
     op: {
       type: 'string',
-      enum: [
-        'addTable',
-        'addColumn',
-        'modifyColumn',
-        'addForeignKey',
-        'addIndex',
-        'addView',
-        'addQuery',
-        'patchRows',
-        'dropTable',
-        'dropColumn',
-        'deleteRows',
-      ],
+      enum: [...PATCH_OP_KINDS],
     },
     description: { type: 'string' },
     tableName: { type: 'string' },

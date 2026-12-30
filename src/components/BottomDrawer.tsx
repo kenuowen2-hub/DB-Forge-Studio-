@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   ChevronUp,
-  ChevronDown,
   Copy,
   Download,
   AlertTriangle,
@@ -11,8 +10,10 @@ import {
   Code2,
   Terminal,
   ShieldAlert,
+  X,
 } from 'lucide-react';
 import { SqlHighlight } from './SqlHighlight';
+import { downloadTextFile } from '../utils/download';
 import type { ConsoleLogEntry, SqlDialect, ValidationIssue } from '../types/schema';
 
 export type DrawerTab = 'ddl' | 'console' | 'issues';
@@ -51,11 +52,15 @@ export const BottomDrawer: React.FC<BottomDrawerProps> = ({
   onJumpToTable,
 }) => {
   const [height, setHeight] = useState(210);
+  const [isResizing, setIsResizing] = useState(false);
+  const [logFilter, setLogFilter] = useState<'all' | 'error' | 'warning' | 'info' | 'success'>('all');
   const errorCount = issues.filter((i) => i.severity === 'error').length;
   const warnCount = issues.filter((i) => i.severity === 'warning').length;
+  const filteredLogs = logFilter === 'all' ? logs : logs.filter((l) => l.level === logFilter);
 
   const startResize = (e: React.MouseEvent) => {
     e.preventDefault();
+    setIsResizing(true);
     const startY = e.clientY;
     const startH = height;
     const onMove = (ev: MouseEvent) => {
@@ -63,6 +68,7 @@ export const BottomDrawer: React.FC<BottomDrawerProps> = ({
       setHeight(next);
     };
     const onUp = () => {
+      setIsResizing(false);
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
@@ -73,19 +79,29 @@ export const BottomDrawer: React.FC<BottomDrawerProps> = ({
   return (
     <section
       aria-label="SQL Output and Diagnostics"
-      className="shrink-0 bg-[#11151E] border-t border-[#252C3D] flex flex-col"
+      aria-hidden={!open}
+      style={{
+        height: open ? height + 40 : 0,
+      }}
+      className={`shrink-0 bg-[#11151E] flex flex-col overflow-hidden ${
+        isResizing ? '' : 'transition-[height,opacity] duration-200 ease-out'
+      } ${
+        open
+          ? 'border-t border-[#252C3D] opacity-100'
+          : 'border-t-0 opacity-0 pointer-events-none invisible'
+      }`}
     >
       {open && (
         <div
           onMouseDown={startResize}
           title="Drag to resize drawer"
-          className="h-1 cursor-ns-resize bg-transparent hover:bg-[#3B82F6]/60 transition-colors"
+          className="h-1 shrink-0 cursor-ns-resize bg-transparent hover:bg-[#3B82F6]/60 transition-colors"
         />
       )}
 
       {/* Drawer header bar */}
-      <div className="h-9 px-3 flex items-center justify-between gap-3 border-b border-[#252C3D]/80 select-none">
-        <div className="flex items-center gap-1">
+      <div className="h-9 shrink-0 px-3 flex items-center justify-between gap-3 border-b border-[#252C3D]/80 select-none overflow-x-auto">
+        <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -185,31 +201,65 @@ export const BottomDrawer: React.FC<BottomDrawerProps> = ({
             </>
           )}
 
-          {open && activeTab === 'console' && logs.length > 0 && (
-            <button
-              type="button"
-              onClick={onClearLogs}
-              className="flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#94A0B8] hover:text-[#E6EAF2] hover:bg-[#1D2432] rounded transition-colors whitespace-nowrap"
-            >
-              <Trash2 className="w-3 h-3" />
-              Clear
-            </button>
+          {open && activeTab === 'console' && (
+            <div className="flex items-center gap-1">
+              {(['all', 'error', 'warning', 'info'] as const).map((lvl) => (
+                <button
+                  key={lvl}
+                  type="button"
+                  onClick={() => setLogFilter(lvl)}
+                  className={`px-2 py-0.5 rounded text-[10.5px] font-medium capitalize transition-colors cursor-pointer ${
+                    logFilter === lvl
+                      ? 'bg-[#3B82F6]/20 text-[#93C5FD]'
+                      : 'text-[#94A0B8] hover:text-[#E6EAF2]'
+                  }`}
+                >
+                  {lvl === 'all' ? 'All' : lvl === 'info' ? 'Info' : `${lvl}s`}
+                </button>
+              ))}
+              {logs.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadTextFile(
+                        `dbforge_console_${new Date().toISOString().slice(0, 10)}.json`,
+                        JSON.stringify(logs, null, 2),
+                        'application/json'
+                      )
+                    }
+                    className="flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#94A0B8] hover:text-[#E6EAF2] hover:bg-[#1D2432] rounded transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <Download className="w-3 h-3" />
+                    Export Log
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onClearLogs}
+                    className="flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-[#94A0B8] hover:text-[#E6EAF2] hover:bg-[#1D2432] rounded transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    Clear
+                  </button>
+                </>
+              )}
+            </div>
           )}
 
           <button
             type="button"
             onClick={onToggle}
             aria-label={open ? 'Collapse bottom drawer' : 'Expand bottom drawer'}
-            className="p-1 text-[#94A0B8] hover:text-[#E6EAF2] hover:bg-[#1D2432] rounded transition-colors"
+            title={open ? 'Hide Bottom Drawer (Ctrl+J)' : 'Show Bottom Drawer (Ctrl+J)'}
+            className="p-1 text-[#94A0B8] hover:text-[#E6EAF2] hover:bg-[#1D2432] rounded transition-colors cursor-pointer"
           >
-            {open ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
+            {open ? <X className="w-3.5 h-3.5" /> : <ChevronUp className="w-4 h-4" />}
           </button>
         </div>
       </div>
 
       {/* Drawer body */}
-      {open && (
-        <div style={{ height }} className="overflow-auto bg-[#0D1118]">
+      <div className="flex-1 min-h-0 overflow-auto bg-[#0D1118]">
           {activeTab === 'ddl' && (
             <div className="p-2.5">
               <SqlHighlight code={ddl} language="sql" />
@@ -218,12 +268,14 @@ export const BottomDrawer: React.FC<BottomDrawerProps> = ({
 
           {activeTab === 'console' && (
             <div className="p-2.5 font-mono text-[11.5px] flex flex-col gap-1">
-              {logs.length === 0 ? (
+              {filteredLogs.length === 0 ? (
                 <p className="text-[#68758E] py-4 text-center">
-                  No console entries yet. Run a query or apply an edit to see output here.
+                  {logs.length === 0
+                    ? 'No console entries yet. Run a query or apply an edit to see output here.'
+                    : `No ${logFilter} entries in console log.`}
                 </p>
               ) : (
-                logs.map((log) => (
+                filteredLogs.map((log) => (
                   <div
                     key={log.id}
                     className="flex items-start gap-2.5 px-2 py-1 rounded hover:bg-[#161B26]"
@@ -293,7 +345,6 @@ export const BottomDrawer: React.FC<BottomDrawerProps> = ({
             </div>
           )}
         </div>
-      )}
     </section>
   );
 };

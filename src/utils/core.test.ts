@@ -142,6 +142,10 @@ test('validator and connection URI builder work as expected', () => {
   assert.equal(issues.filter((i) => i.severity === 'error').length, 0);
 
   const uri = buildConnectionUri(project.connections[0], true);
-  assert.match(uri, /^postgresql:\/\/ledger_readonly:/);
+  assert.match(uri, /^postgresql:\/\/ledger_readonly@/);
   assert.match(uri, /sslmode=require/);
+
+  const maskedUri = buildConnectionUri({ ...project.connections[0], password: 'secret' }, true);
+  assert.match(maskedUri, /^postgresql:\/\/ledger_readonly:.*@/);
+  assert.ok(!maskedUri.includes('secret'));
 });

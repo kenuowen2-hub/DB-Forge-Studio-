@@ -10,10 +10,12 @@ import {
   CRASH_AUDIT_JSON_SCHEMA,
   GENERATE_SCHEMA_JSON_SCHEMA,
 } from './server/aiSchemas.ts';
+import { DEFAULT_AI_MODEL } from './src/types/ai.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const ALLOWED_MODELS = new Set(['gemini-helium', 'gemini-3.5-flash-lite']);
 const ALLOWED_THINKING = new Set(['low', 'medium', 'high']);
+const ALLOWED_DIALECTS = new Set(['postgres', 'mysql', 'mariadb', 'sqlite', 'mssql', 'oracle']);
 
 function getAiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -26,7 +28,7 @@ function getAiClient(): GoogleGenAI | null {
 
 function resolveModel(raw: unknown): string {
   if (typeof raw === 'string' && ALLOWED_MODELS.has(raw)) return raw;
-  return 'gemini-3.5-flash-lite';
+  return DEFAULT_AI_MODEL;
 }
 
 function resolveThinking(raw: unknown): 'low' | 'medium' | 'high' {
@@ -34,6 +36,55 @@ function resolveThinking(raw: unknown): 'low' | 'medium' | 'high' {
     return raw as 'low' | 'medium' | 'high';
   }
   return 'low';
+}
+
+function resolveDialect(raw: unknown): string {
+  if (typeof raw === 'string' && ALLOWED_DIALECTS.has(raw)) return raw;
+  return 'postgres';
+}
+
+function redactSensitiveMessage(message: string): string {
+  let out = message
+    .replace(/AIza[0-9A-Za-z\-_]{20,}/g, '[redacted-key]')
+    .replace(/sk-[0-9A-Za-z\-_]{16,}/g, '[redacted-key]')
+    .replace(/Bearer\s+[0-9A-Za-z\-._~+/=]+/gi, 'Bearer [redacted]')
+    .replace(/key=[0-9A-Za-z\-_]{12,}/gi, 'key=[redacted]');
+  const activeKey = process.env.GEMINI_API_KEY?.trim();
+  if (activeKey && activeKey.length >= 6) {
+    out = out.split(activeKey).join('[redacted-key]');
+  }
+  return out;
+}
+
+function parseStructuredJson<T>(rawText: string): T {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    throw new Error('AI returned malformed JSON that could not be parsed.');
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('AI returned an unexpected non-object structured response.');
+  }
+  const rec = parsed as Record<string, unknown>;
+  const arrayKeys = [
+    'tables',
+    'foreignKeys',
+    'views',
+    'starterQueries',
+    'sampleRows',
+    'issues',
+    'suggestions',
+    'findings',
+    'notes',
+    'patches',
+  ];
+  for (const key of arrayKeys) {
+    if (key in rec && !Array.isArray(rec[key])) {
+      rec[key] = [];
+    }
+  }
+  return rec as T;
 }
 
 function summarizeSchemaForPrompt(schema: unknown, sampleRows?: unknown): string {
@@ -148,7 +199,7 @@ async function runStructuredInteraction<T>(opts: {
         throw new Error('AI returned an empty structured response.');
       }
 
-      const parsed = JSON.parse(rawText) as T;
+      const parsed = parseStructuredJson<T>(rawText);
       const usageMeta = (interaction as unknown as {
         usage?: { total_input_tokens?: number; total_output_tokens?: number; total_tokens?: number };
       }).usage;
@@ -198,7 +249,7 @@ function sendAiError(res: Response, err: unknown): void {
     return;
   }
   res.status(status && status >= 400 && status < 600 ? status : 500).json({
-    error: rawMsg.slice(0, 400),
+    error: redactSensitiveMessage(rawMsg).slice(0, 400),
   });
 }
 
@@ -207,21 +258,23 @@ async function startServer(): Promise<void> {
   app.use(express.json({ limit: '2mb' }));
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     next();
   });
 
   app.get('/api/ai/status', (_req: Request, res: Response) => {
     res.json({
       configured: Boolean(process.env.GEMINI_API_KEY?.trim()),
-      defaultModel: 'gemini-3.5-flash-lite',
-      models: ['gemini-3.5-flash-lite', 'gemini-helium'],
+      defaultModel: DEFAULT_AI_MODEL,
+      models: [DEFAULT_AI_MODEL, 'gemini-helium'],
     });
   });
 
   app.post('/api/ai/generate-schema', async (req: Request, res: Response) => {
     try {
       const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
-      const dialect = typeof req.body?.dialect === 'string' ? req.body.dialect : 'postgres';
+      const dialect = resolveDialect(req.body?.dialect);
       const constraints =
         typeof req.body?.constraints === 'string' ? req.body.constraints.trim() : '';
 
@@ -250,7 +303,7 @@ async function startServer(): Promise<void> {
 
   app.post('/api/ai/analyze', async (req: Request, res: Response) => {
     try {
-      const dialect = typeof req.body?.dialect === 'string' ? req.body.dialect : 'postgres';
+      const dialect = resolveDialect(req.body?.dialect);
       const focusPrompt =
         typeof req.body?.focusPrompt === 'string' ? req.body.focusPrompt.trim() : '';
       const schemaSummary = summarizeSchemaForPrompt(req.body?.schema, req.body?.sampleRows);
@@ -271,7 +324,7 @@ async function startServer(): Promise<void> {
 
   app.post('/api/ai/advise', async (req: Request, res: Response) => {
     try {
-      const dialect = typeof req.body?.dialect === 'string' ? req.body.dialect : 'postgres';
+      const dialect = resolveDialect(req.body?.dialect);
       const focusPrompt =
         typeof req.body?.focusPrompt === 'string' ? req.body.focusPrompt.trim() : '';
       const schemaSummary = summarizeSchemaForPrompt(req.body?.schema);
@@ -296,8 +349,8 @@ async function startServer(): Promise<void> {
       const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
       const currentSql = typeof req.body?.currentSql === 'string' ? req.body.currentSql : '';
       const sqlError = typeof req.body?.sqlError === 'string' ? req.body.sqlError : '';
-      const codeTarget = typeof req.body?.codeTarget === 'string' ? req.body.codeTarget : 'typescript-node';
-      const dialect = typeof req.body?.dialect === 'string' ? req.body.dialect : 'postgres';
+      const codeTarget = typeof req.body?.codeTarget === 'string' ? req.body.codeTarget.slice(0, 60) : 'typescript-node';
+      const dialect = resolveDialect(req.body?.dialect);
       const schemaSummary = summarizeSchemaForPrompt(req.body?.schema);
 
       if (!prompt && !currentSql) {
@@ -346,7 +399,7 @@ async function startServer(): Promise<void> {
 
   app.post('/api/ai/crash-test', async (req: Request, res: Response) => {
     try {
-      const dialect = typeof req.body?.dialect === 'string' ? req.body.dialect : 'postgres';
+      const dialect = resolveDialect(req.body?.dialect);
       const localReportSummary =
         typeof req.body?.localReportSummary === 'string' ? req.body.localReportSummary.slice(0, 2000) : '';
       const rawFailed = Array.isArray(req.body?.failedChecks) ? req.body.failedChecks.slice(0, 40) : [];

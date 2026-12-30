@@ -591,7 +591,7 @@ export const ErdCanvas: React.FC<ErdCanvasProps> = ({
 
   return (
     <div
-      className="relative flex-1 flex flex-col overflow-hidden"
+      className="relative flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden"
       style={{ backgroundColor: theme.canvasBg }}
       data-erd-theme={theme.id}
     >

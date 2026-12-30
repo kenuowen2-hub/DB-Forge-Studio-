@@ -29,13 +29,15 @@ export type ReferentialAction = 'CASCADE' | 'SET NULL' | 'RESTRICT' | 'NO ACTION
 export type Cardinality = '1:1' | '1:N' | 'N:M';
 
 export type WorkspaceTab =
+  | 'overview'
   | 'schema'
   | 'connections'
   | 'sql'
   | 'grid'
   | 'diff'
   | 'export'
-  | 'ai';
+  | 'ai'
+  | 'training';
 
 export interface SchemaColumn {
   id: string;
@@ -175,6 +177,17 @@ export interface SavedQuery {
   updatedAt: string;
 }
 
+export interface QueryHistoryEntry {
+  id: string;
+  sql: string;
+  executedAt: string;
+  durationMs: number;
+  statementType: QueryResult['statementType'];
+  rowCount: number;
+  status: 'ok' | 'error';
+  error?: string;
+}
+
 export interface DatabaseProject {
   version: string;
   id: string;
@@ -187,6 +200,7 @@ export interface DatabaseProject {
   snapshots: SchemaSnapshot[];
   connections: ConnectionProfile[];
   savedQueries?: SavedQuery[];
+  queryHistory?: QueryHistoryEntry[];
   aiHistory?: import('./ai').AiChangeHistoryEntry[];
   copilotMessages?: import('./ai').AiCopilotMessage[];
 }
